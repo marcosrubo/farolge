@@ -10,7 +10,7 @@
   <link rel="icon" href="arte/farol-ge-simbolo-quadrado.png">
   <link rel="apple-touch-icon" href="/arte/farol-ge-simbolo-quadrado.png">
   <meta name="apple-mobile-web-app-title" content="FAROL GE">
-  <link rel="stylesheet" href="styles.css?v=20261128-agenda">
+  <link rel="stylesheet" href="styles.css?v=20261128-agenda-mobile">
   <script src="network.js?v=20261118-log1" defer></script>
   <script src="config.js?v=20261117-25" defer></script>
   <script src="demands.js?v=20261126-arquivo2" defer></script>
@@ -26,8 +26,8 @@
   <script src="temporary-access.js?v=20261119-settings2" defer></script>
   <script src="archive-inbox.js?v=20261126-arquivo2" defer></script>
   <script src="active-search.js?v=20261126-student-rows" defer></script>
-  <script src="agenda.js?v=20261128-agenda" defer></script>
-  <script src="app.js?v=20261128-agenda" defer></script>
+  <script src="agenda.js?v=20261128-agenda-mobile" defer></script>
+  <script src="app.js?v=20261128-agenda-mobile" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -37,7 +37,10 @@
       <p id="network-ip" role="status">IP público: consultando…</p>
       <button id="network-refresh" type="button">Atualizar IP</button>
     </div>
-    <button id="agenda-bonus" class="button primary" type="button"><strong>BÔNUS:</strong><br>agenda pessoal</button>
+    <div class="agenda-shortcuts">
+      <button id="agenda-bonus" class="button primary" type="button" aria-pressed="false"><strong>BÔNUS:</strong><br>agenda pessoal</button>
+      <button id="agenda-sharing-open" class="button primary" type="button" aria-haspopup="dialog" aria-controls="agenda-sharing" hidden>Compartilhamento</button>
+    </div>
     <div class="school-block"><img class="school-emblem" src="arte/thiago-terra-identidade-original.png" width="48" height="48" alt="Emblema do colégio"><span class="school-avatar" hidden>TT</span><div><strong class="school-name-lines" data-school>COLÉGIO ESTADUAL<br>CÍVICO MILITAR<br>THIAGO TERRA</strong><small hidden></small></div></div>
     <p class="nav-caption">ESPAÇO DE TRABALHO</p>
     <nav id="navigation"></nav>

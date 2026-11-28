@@ -7,7 +7,7 @@
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     agenda_member_group:'Este e-mail já tem compromissos ou participa de outro grupo compartilhado.',
-    agenda_conflict:'O compromisso foi alterado. Feche a janela, atualize a lista e tente novamente.',
+    agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
     not_configured:'A conexão Google ainda precisa ser configurada.',
     temporary_active:'Encerre a Conexão temporária e conecte sua conta Google na Pessoal.'
@@ -22,27 +22,25 @@
 
   function unmount(){
     view?.cancel();
+    view?.removeSharingShortcut();
     view=null;
   }
 
-  function mount(root,openConnection){
+  function mount(root,openConnection,sharingShortcut){
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     root.innerHTML=`
-      <h1>Agenda Pessoal</h1>
+      <div class="agenda-heading">
+        <h1 id="agenda-title">Agenda Pessoal</h1>
+        <button class="button" type="button" data-agenda-new aria-haspopup="dialog" hidden>Novo compromisso</button>
+      </div>
       <div id="agenda-access" hidden>
         <button class="button primary" type="button" data-agenda-connect>Conectar conta Pessoal</button>
       </div>
-      <div id="agenda-toolbar" class="button-row" hidden>
-        <button class="button primary" type="button" data-agenda-sharing aria-haspopup="dialog">Compartilhamento</button>
-        <button class="button" type="button" data-agenda-new aria-haspopup="dialog">Novo compromisso</button>
-      </div>
       <p id="agenda-feedback" role="status"></p>
-      <button class="button" type="button" data-agenda-refresh hidden>Atualizar lista</button>
       <div id="agenda-content" hidden>
-        <fieldset class="agenda-filters">
-          <legend>Filtrar por status</legend>
-          ${filters.map((status,index)=>`<label><input type="radio" name="agenda-filter" value="${status}" ${index===0?'checked':''}> ${status}</label>`).join('')}
-        </fieldset>
+        <div class="agenda-filters" role="group" aria-label="Status dos compromissos">
+          ${filters.map((status,index)=>`<label><input type="radio" name="agenda-filter" value="${status}" ${index===0?'checked':''}><span>${status}</span></label>`).join('')}
+        </div>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
         <p id="agenda-empty" hidden>Nenhum compromisso neste filtro.</p>
         <div class="button-row agenda-pages" hidden>
@@ -76,34 +74,36 @@
       <dialog id="agenda-edit" aria-labelledby="agenda-edit-title">
         <h2 id="agenda-edit-title"></h2>
         <form id="agenda-edit-form">
-          <div class="agenda-fields">
+          <div class="agenda-datetime">
             <label class="field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
             <label class="field">Hora de Brasília <input class="form-control" type="time" name="time" required></label>
           </div>
           <label class="field">Descrição <textarea class="form-control" name="description" rows="4" maxlength="4000" required></textarea></label>
           <label class="field" id="agenda-status-field">Status
             <select class="form-control" name="status">
-              <option value="automatic">Automático conforme data e hora</option>
+              <option value="automatic">Atrasado/Agendado conforme data e hora</option>
               <option>Realizado</option>
               <option>Arquivado</option>
             </select>
           </label>
           <p id="agenda-edit-feedback" role="status"></p>
-          <button class="button primary" type="submit">Salvar compromisso</button>
+          <div class="button-row">
+            <button class="button primary" type="submit">Salvar compromisso</button>
+            <button class="button" type="button" data-agenda-cancel>Cancelar</button>
+          </div>
         </form>
-        <form method="dialog"><button class="button">Cancelar</button></form>
       </dialog>`;
 
     const find=selector=>root.querySelector(selector);
-    const access=find('#agenda-access'),toolbar=find('#agenda-toolbar'),content=find('#agenda-content');
-    const feedback=find('#agenda-feedback'),refresh=find('[data-agenda-refresh]'),list=find('.agenda-list');
+    const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
+    const feedback=find('#agenda-feedback'),list=find('.agenda-list');
     const pages=find('.agenda-pages'),previous=find('[data-agenda-previous]'),next=find('[data-agenda-next]');
     const sharing=find('#agenda-sharing'),memberForm=find('#agenda-member-form'),memberFeedback=find('#agenda-member-feedback');
     const members=find('#agenda-members'),addMember=find('#agenda-member-form button');
     const edit=find('#agenda-edit'),editForm=find('#agenda-edit-form'),editFeedback=find('#agenda-edit-feedback');
-    const save=find('#agenda-edit-form button');
+    const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
-    const closeEdit=find('#agenda-edit form[method="dialog"] button');
+    const closeEdit=find('[data-agenda-cancel]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
     async function api(operation,fields={}){
@@ -148,7 +148,7 @@
       editForm.reset();
       memberForm.reset();
       find('input[name="agenda-filter"]').checked=true;
-      toolbar.hidden=content.hidden=refresh.hidden=true;
+      sharingShortcut.hidden=newEntry.hidden=content.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
@@ -183,10 +183,10 @@
     }
 
     async function load(targetOffset=offset){
-      const version=++listVersion,session=generation;
+      const version=++listVersion;
       const filter=find('input[name="agenda-filter"]:checked').value;
       feedback.textContent='Carregando compromissos…';
-      refresh.disabled=previous.disabled=next.disabled=true;
+      previous.disabled=next.disabled=true;
       try{
         const result=await api('list',{filter,offset:targetOffset});
         if(version!==listVersion)return;
@@ -202,15 +202,12 @@
         knownEmail=email;
         offset=targetOffset;
         access.hidden=true;
-        content.hidden=toolbar.hidden=refresh.hidden=false;
+        sharingShortcut.hidden=newEntry.hidden=content.hidden=false;
         renderEntries(result.entries,result.hasMore);
         feedback.textContent='';
       }catch(error){
         if(error.name==='AbortError'||version!==listVersion)return;
         feedback.textContent=errorMessage(error);
-        refresh.hidden=false;
-      }finally{
-        if(version===listVersion&&session===generation)refresh.disabled=false;
       }
     }
 
@@ -238,9 +235,7 @@
       edit.showModal();
     }
 
-    find('[data-agenda-connect]').addEventListener('click',openConnection);
-    find('[data-agenda-new]').addEventListener('click',()=>openEdit(null));
-    find('[data-agenda-sharing]').addEventListener('click',async()=>{
+    async function openSharing(){
       const session=generation;
       memberForm.reset();
       members.replaceChildren();
@@ -256,7 +251,11 @@
       }finally{
         if(session===generation)addMember.disabled=false;
       }
-    });
+    }
+    find('[data-agenda-connect]').addEventListener('click',openConnection);
+    newEntry.addEventListener('click',()=>openEdit(null));
+    sharingShortcut.addEventListener('click',openSharing);
+    closeEdit.addEventListener('click',()=>edit.close());
     sharing.addEventListener('cancel',event=>{if(closeSharing.disabled)event.preventDefault();});
     edit.addEventListener('cancel',event=>{if(closeEdit.disabled)event.preventDefault();});
 
@@ -292,6 +291,7 @@
         load(editItem?offset:0);
       }catch(error){
         if(error.name!=='AbortError')editFeedback.textContent=errorMessage(error);
+        if(error.message==='agenda_conflict')load();
       }finally{
         closeEdit.disabled=false;
         if(session===generation)save.disabled=false;
@@ -304,10 +304,12 @@
       offset=0;
       load();
     });
-    refresh.addEventListener('click',()=>load());
     previous.addEventListener('click',()=>load(offset-pageSize));
     next.addEventListener('click',()=>load(offset+pageSize));
-    view={cancel,reset,get email(){return email;}};
+    view={cancel,reset,removeSharingShortcut(){
+      sharingShortcut.removeEventListener('click',openSharing);
+      sharingShortcut.hidden=true;
+    },get email(){return email;}};
     load(0);
   }
 

@@ -24,6 +24,7 @@ const modules = [
 ];
 window.FarolMenuModules=modules;
 let archiveReturnHash='';
+let agendaReturnHash='';
 let allowedModules=new Set(['bi-seed']),temporaryUser=null,moduleUserKey=null,overviewSelected=false,activeSearchConsultOnly=false;
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 
@@ -97,6 +98,7 @@ function render(){
   const analysis=route==='analise-faltas';
   const activeSearch=route==='busca-ativa';
   const agenda=route==='agenda-pessoal';
+  document.querySelector('html').setAttribute('data-agenda-open',String(agenda));
   document.querySelector('#agenda-bonus').setAttribute('aria-pressed',String(agenda));
   const requested=modules.find(item=>item.id===(analysis||activeSearch?'radar':route));
   const enabled=requested&&(allowedModules.has(requested.id)||(activeSearch&&activeSearchConsultOnly));
@@ -109,8 +111,8 @@ function render(){
   const main=document.querySelector('#main');
   if(agenda){
     main.classList.toggle('radar-workspace',false);
-    main.innerHTML='<section class="demands-workspace agenda-workspace" id="agenda-board"></section>';
-    window.FarolAgenda?.mount(document.querySelector('#agenda-board'),window.FarolOpenAgendaConnection);
+    main.innerHTML='<section class="demands-workspace agenda-workspace" id="agenda-board" aria-labelledby="agenda-title"></section>';
+    window.FarolAgenda?.mount(document.querySelector('#agenda-board'),window.FarolOpenAgendaConnection,document.querySelector('#agenda-sharing-open'));
     return;
   }
   if(!selected){
@@ -428,7 +430,12 @@ window.addEventListener('hashchange',event=>{
 updateSchool();
 setupEmailConnections();
 document.querySelector('#agenda-bonus').addEventListener('click',()=>{
-  if(location.hash==='#agenda-pessoal')document.querySelector('#main').focus({preventScroll:true});
-  else location.hash='#agenda-pessoal';
+  if(location.hash==='#agenda-pessoal'){
+    if(agendaReturnHash==='#inicio'&&allowedModules.has('inicio'))overviewSelected=true;
+    location.hash=agendaReturnHash;
+  }else{
+    agendaReturnHash=location.hash;
+    location.hash='#agenda-pessoal';
+  }
 });
 render();
