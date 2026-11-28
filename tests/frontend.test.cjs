@@ -6,7 +6,7 @@ const adminEmail='marcos.rubo@gmail.com';
 const adminModules=['inicio','radar','inspetores-monitores','bi-seed','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
 function ui(status={configured:false,connections:{general:null,personal:null}},search='',modules={}){
  const nodes=new Map();
- const make=()=>({hidden:false,textContent:'',innerHTML:'',disabled:false,classList:{toggle(){}},listeners:{},focus(){document.activeElement=this;},contains(node){return node===this;},addEventListener(name,fn){this.listeners[name]=fn;},showModal(){this.open=true;},close(){this.open=false;}});
+ const make=()=>({hidden:false,textContent:'',innerHTML:'',disabled:false,classList:{toggle(){}},listeners:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},focus(){document.activeElement=this;},contains(node){return node===this;},addEventListener(name,fn){this.listeners[name]=fn;},showModal(){this.open=true;},close(){this.open=false;}});
  const get=selector=>{if(!nodes.has(selector))nodes.set(selector,make());return nodes.get(selector);};
  const connect=['general','personal'].map(type=>Object.assign(get(`[data-connect-email="${type}"]`),{dataset:{connectEmail:type}}));
  const disconnect=['general','personal'].map(type=>Object.assign(get(`[data-disconnect-email="${type}"]`),{dataset:{disconnectEmail:type}}));
@@ -20,6 +20,25 @@ function ui(status={configured:false,connections:{general:null,personal:null}},s
  return {get,connect,disconnect,requests,window,context,timers};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
+test('bônus abre a Agenda Pessoal fora do menu escolar e oferece conexão de identidade',async()=>{
+ const mounts=[];
+ const h=ui({configured:true,connections:{general:null,personal:null}},'',{
+  FarolAgenda:{unmount(){},connectionChanged(){},mount(...args){mounts.push(args);}}
+ });
+ await settle();
+ h.get('#agenda-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ assert.equal(h.get('#breadcrumb-title').textContent,'Agenda Pessoal');
+ assert.equal(h.get('#agenda-bonus').attributes['aria-pressed'],'true');
+ assert.equal(mounts[0][0],h.get('#agenda-board'));
+ assert.ok(!h.get('#navigation').innerHTML.includes('#agenda-pessoal'));
+ mounts[0][1]();
+ assert.equal(h.get('#email-connection-services').hidden,true);
+ await h.get('#email-connection-continue').listeners.click();
+ assert.deepEqual(JSON.parse(h.requests.find(r=>r.url.endsWith('/start')).opts.body),{
+  type:'personal',route:'agenda-pessoal',agendaOnly:true
+ });
+});
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null}});await settle();
  assert.equal(h.get('#main').hidden,false);

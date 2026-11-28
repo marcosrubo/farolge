@@ -83,6 +83,7 @@ function renderDevelopment(id){
 }
 
 function render(){
+  window.FarolAgenda?.unmount();
   window.FarolArchiveInbox?.unmount();
   window.FarolDemands?.unmount();
   window.FarolInstitutional?.unmount();
@@ -95,15 +96,23 @@ function render(){
   const route=location.hash.slice(1)==='demandas'?'pessoais':location.hash.slice(1);
   const analysis=route==='analise-faltas';
   const activeSearch=route==='busca-ativa';
+  const agenda=route==='agenda-pessoal';
+  document.querySelector('#agenda-bonus').setAttribute('aria-pressed',String(agenda));
   const requested=modules.find(item=>item.id===(analysis||activeSearch?'radar':route));
   const enabled=requested&&(allowedModules.has(requested.id)||(activeSearch&&activeSearchConsultOnly));
   const waitingForOverview=enabled&&requested.id==='inicio'&&!overviewSelected;
   const selected=enabled&&!waitingForOverview?requested:!requested&&allowedModules.has('bi-seed')?modules.find(item=>item.id==='bi-seed'):null;
-  const title=analysis?'Radar / Análise de faltas':activeSearch?'Radar / Busca ATIVA':(selected||requested)?.label||'Meu espaço';
+  const title=agenda?'Agenda Pessoal':analysis?'Radar / Análise de faltas':activeSearch?'Radar / Busca ATIVA':(selected||requested)?.label||'Meu espaço';
   document.title='FAROL GE · '+title;
   document.querySelector('#breadcrumb-title').textContent=title;
-  document.querySelector('#navigation').innerHTML=modules.map(item=>`${item.id==='arquivo-morto'?'<div class="nav-divider"></div>':''}<a class="nav-link ${item===selected?'active':''}" href="#${item.id}" ${item===selected?'aria-current="page"':''}>${icon(item.icon)}<span>${item.label}</span></a>`).join('');
+  document.querySelector('#navigation').innerHTML=modules.map(item=>`${item.id==='arquivo-morto'?'<div class="nav-divider"></div>':''}<a class="nav-link ${!agenda&&item===selected?'active':''}" href="#${item.id}" ${!agenda&&item===selected?'aria-current="page"':''}>${icon(item.icon)}<span>${item.label}</span></a>`).join('');
   const main=document.querySelector('#main');
+  if(agenda){
+    main.classList.toggle('radar-workspace',false);
+    main.innerHTML='<section class="demands-workspace agenda-workspace" id="agenda-board"></section>';
+    window.FarolAgenda?.mount(document.querySelector('#agenda-board'),window.FarolOpenAgendaConnection);
+    return;
+  }
   if(!selected){
     main.classList.toggle('radar-workspace',false);
     main.innerHTML=requested&&!enabled
@@ -132,6 +141,7 @@ const connectionMessages={
   access_setup_required:'O controle de acesso precisa ser preparado no Supabase do FAROL GE.',
   access_unavailable:'Não foi possível verificar a autorização de acesso. Tente novamente mais tarde.',
   connected:'Conexão e permissões confirmadas pelo Google.',
+  agenda_connected:'Conta Pessoal conectada para a Agenda Pessoal.',
   partial:'Conta conectada. Algumas permissões ou a preparação das labels precisam de atenção. Confira a situação da conexão e revise a autorização para tentar novamente.',
   login_required:'Conecte novamente esta conta Google para continuar.',
   cancelled:'Autorização cancelada. Nenhuma conexão foi substituída.',
@@ -151,6 +161,7 @@ function setupEmailConnections(){
   const statusUnavailable='Não foi possível verificar a conexão. A sessão será consultada novamente quando a rede voltar.';
   let configured=false;
   let selectedType='personal';
+  let agendaOnly=false;
   let statusVersion=0,temporaryExpiry=null;
   const types=['general','personal'];
   const deniedDialog=document.querySelector('#access-denied-dialog'),seenDenied=new Set(),activeEmails={general:null,personal:null};
@@ -165,7 +176,7 @@ function setupEmailConnections(){
   function clearConnection(type){
     window.FarolActiveSearch?.connectionChanged(null);
     activeEmails[type]=null;
-    if(type==='personal'){window.FarolArchiveInbox?.connectionChanged(null);window.FarolDemands?.connectionChanged(null);window.FarolStudents?.personalConnectionChanged?.(null);}
+    if(type==='personal'){window.FarolAgenda?.connectionChanged(null);window.FarolArchiveInbox?.connectionChanged(null);window.FarolDemands?.connectionChanged(null);window.FarolStudents?.personalConnectionChanged?.(null);}
     else{window.FarolInstitutional?.connectionChanged(null);window.FarolMaintenance?.connectionChanged(null);window.FarolStudents?.connectionChanged?.(null);window.FarolAuthorizedUsers?.connectionChanged(null);window.FarolAttendanceAnalysis?.connectionChanged(null);}
     window.FarolOverview?.connectionChanged(type,null);
     document.querySelector('#email-'+type+'-status').textContent='Acesso não autorizado ou não verificado';
@@ -227,7 +238,7 @@ function setupEmailConnections(){
   }
   function showAvailability(){
     availability.textContent=configured
-      ?'No Google, escolha a conta que deseja conectar e confira as permissões de Gmail e Drive.'
+      ?agendaOnly?'No Google, escolha a conta que deseja usar na Agenda Pessoal.':'No Google, escolha a conta que deseja conectar e confira as permissões de Gmail e Drive.'
       :connectionMessages.not_configured;
     continueButton.hidden=!configured;
   }
@@ -241,13 +252,17 @@ function setupEmailConnections(){
       if(temporaryStatus.textContent===statusUnavailable)temporaryStatus.textContent='';
       updateAccess(result);
       const registered=Boolean(result.temporary||result.generalUser||result.institutionalUser);
-      const connections=registered?result.sharedConnections:result.connections;
+      const personal=result.connections?.personal;
+      const schoolPersonal=personal?.agendaOnly?null:personal;
+      if(!result.errors?.personal||['reconnect','access_denied'].includes(result.errors.personal))
+        window.FarolAgenda?.connectionChanged(personal?.email||null);
+      const connections=registered?result.sharedConnections:{...result.connections,personal:schoolPersonal};
       const school=result.school??(registered?null:connections?.general);
       const actor=result.temporary||(registered?result.occurrencesUser||result.institutionalUser
         :connections?.personal?{email:connections.personal.email,name:'Marcos Rubo'}:null);
       const access=(module,value)=>configured&&allowedModules.has(module)?value||null:null;
-      for(const type of types)activeEmails[type]=configured?result.connections?.[type]?.email||null:null;
-      window.FarolArchiveInbox?.connectionChanged(access('arquivo-morto',result.connections?.personal));
+      for(const type of types)activeEmails[type]=configured?(type==='personal'?schoolPersonal:result.connections?.general)?.email||null:null;
+      window.FarolArchiveInbox?.connectionChanged(access('arquivo-morto',schoolPersonal));
       window.FarolDemands?.connectionChanged(access('pessoais',connections?.personal));
       window.FarolInstitutional?.connectionChanged(access('institucionais',result.institutionalConnection||connections?.general));
       window.FarolMaintenance?.connectionChanged(access('manutencao-sistema',connections?.general));
@@ -261,7 +276,7 @@ function setupEmailConnections(){
       window.FarolActiveSearch?.connectionChanged(activeSearchMailbox,
         JSON.stringify([activeEmails.general,activeEmails.personal,result.temporary?.id]),activeSearchConsultOnly);
       for(const type of types){
-        const mailbox=result.connections?.[type]||(result.errors?.[type]?null:connections?.[type]);
+        const mailbox=(type==='personal'?schoolPersonal:result.connections?.general)||(result.errors?.[type]?null:connections?.[type]);
         window.FarolOverview?.connectionChanged(type,access('inicio',mailbox),access('inicio',school));
       }
       for(const type of types){
@@ -269,9 +284,9 @@ function setupEmailConnections(){
         const email=connection?.email;
         const connected=Boolean(configured && typeof email==='string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
         const status=document.querySelector('#email-'+type+'-status');
-        status.textContent=connected?`${email} · Gmail: ${connection.gmail?'autorizado':'não autorizado'} · Drive: ${connection.drive?'autorizado':'não autorizado'}`:(result.errors?.[type]==='access_denied'?'Acesso não autorizado':['unavailable','access_unavailable','access_setup_required'].includes(result.errors?.[type])?'Conexão não verificada':'NÃO conectado');
+        status.textContent=connected?connection.agendaOnly?`${email} · Agenda Pessoal`:`${email} · Gmail: ${connection.gmail?'autorizado':'não autorizado'} · Drive: ${connection.drive?'autorizado':'não autorizado'}`:(result.errors?.[type]==='access_denied'?'Acesso não autorizado':['unavailable','access_unavailable','access_setup_required'].includes(result.errors?.[type])?'Conexão não verificada':'NÃO conectado');
         if(connected&&type==='general')status.textContent+=' · Nomes no Drive: '+(connection.driveMetadata?'autorizado':'revisar autorização')+' · Leitura de PDFs: '+(connection.driveRead?'autorizada':'revisar autorização');
-        if(connected) {
+        if(connected&&!connection.agendaOnly) {
           const profile=type==='general'?result.generalUser:result.institutionalUser;
           if(profile)status.textContent+=' · '+profile.name;
           if(connection.labels==='pending_policy')status.textContent+=' · '+(profile?'Módulos conforme o cadastro':'E-mail sem cadastro de usuário');
@@ -316,18 +331,24 @@ function setupEmailConnections(){
       if(retry)setTimeout(()=>{if(version===statusVersion)refreshStatus(false);},1500);
     }
   }
-  function openConnection(type){
+  function openConnection(type,onlyAgenda=false){
     if(temporaryUser)return;
     selectedType=type;
+    agendaOnly=onlyAgenda;
     const isGeneral=type==='general';
+    document.querySelector('#email-connection-services').hidden=agendaOnly;
     document.querySelector('#email-connection-labels').hidden=isGeneral;
     document.querySelector('#email-general-labels').hidden=!isGeneral;
     document.querySelector('#email-drive-metadata').hidden=!isGeneral;
     document.querySelector('#email-connection-title').textContent=isGeneral?'Conectar conta geral da escola':'Conectar conta pessoal';
-    document.querySelector('#email-connection-description').textContent='Use uma Conta Google institucional @escola.pr.gov.br ou marcos.rubo@gmail.com.';
+    document.querySelector('#email-connection-description').textContent=agendaOnly
+      ?'Use sua conta Google @escola.pr.gov.br ou @gmail.com. Para a Agenda Pessoal, o FAROL verifica apenas sua identidade.'
+      :isGeneral?'Use uma Conta Google institucional @escola.pr.gov.br ou marcos.rubo@gmail.com.'
+        :'Use sua conta institucional @escola.pr.gov.br ou marcos.rubo@gmail.com para os módulos escolares. Para usar qualquer conta @gmail.com na Agenda Pessoal, escolha BÔNUS: agenda pessoal.';
     showAvailability();
     dialog.showModal();
   }
+  window.FarolOpenAgendaConnection=()=>openConnection('personal',true);
   document.querySelectorAll('[data-connect-email]').forEach(button=>{
     button.addEventListener('click',()=>openConnection(button.dataset.connectEmail));
   });
@@ -335,7 +356,7 @@ function setupEmailConnections(){
     continueButton.disabled=true;
     availability.textContent='Preparando a conexão com o Google…';
     try {
-      const result=await api('start',{type:selectedType,route:location.hash.slice(1)});
+      const result=await api('start',{type:selectedType,route:location.hash.slice(1),...(agendaOnly?{agendaOnly:true}:{})});
       const target=new URL(result.url);
       if(target.origin!=='https://accounts.google.com' || target.pathname!=='/o/oauth2/v2/auth')throw new Error('failed');
       window.location.assign(target.href);
@@ -349,6 +370,7 @@ function setupEmailConnections(){
       try {
         ++statusVersion;
         if(button.dataset.disconnectEmail==='personal'){
+          window.FarolAgenda?.connectionChanged(null,true);
           window.FarolArchiveInbox?.connectionChanged(null);
           window.FarolDemands?.connectionChanged(null);
           window.FarolStudents?.personalConnectionChanged?.(null);
@@ -359,7 +381,7 @@ function setupEmailConnections(){
         await api('disconnect',{type:button.dataset.disconnectEmail});
         feedback.textContent='Autorização removida do FAROL GE para esta conta. A outra conexão foi preservada.';
         await refresh();
-      } catch {feedback.textContent=connectionMessages.unavailable;}
+      } catch {feedback.textContent=connectionMessages.unavailable;await refresh();}
       finally {button.disabled=false;}
     });
   });
@@ -405,4 +427,8 @@ window.addEventListener('hashchange',event=>{
 });
 updateSchool();
 setupEmailConnections();
+document.querySelector('#agenda-bonus').addEventListener('click',()=>{
+  if(location.hash==='#agenda-pessoal')document.querySelector('#main').focus({preventScroll:true});
+  else location.hash='#agenda-pessoal';
+});
 render();

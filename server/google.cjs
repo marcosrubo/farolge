@@ -12,6 +12,7 @@ const {handleStudentImport}=require('./student-import.cjs');
 const {handleDemands}=require('./demands.cjs');
 const {handleMaintenance}=require('./maintenance.cjs');
 const {handleOverview}=require('./overview.cjs');
+const {makeAgendaStore,handleAgenda,agendaAccountAllowed}=require('./agenda.cjs');
 const {gmailFailure}=require('./gmail-errors.cjs');
 const {handleInstitutional}=require('./institutional.cjs');
 const {
@@ -30,7 +31,7 @@ const DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 const DRIVE_METADATA_SCOPE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
 const SCHOOL_DOMAIN='escola.pr.gov.br';
 const SCOPES = ['openid','email','profile',READ_SCOPE,DRIVE_SCOPE];
-const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','inspetores-monitores','manutencao-sistema','configuracoes']);
+const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','inspetores-monitores','manutencao-sistema','configuracoes','agenda-pessoal']);
 const TYPES = ['general','personal'];
 const personalActions=new Set(['board','thread','demand','inbox','classified','classify','personal-archive','archived','personal-restore','personal-archive-next']);
 const driveReadActions=new Set(['student-import','attendance-import']);
@@ -99,6 +100,7 @@ function makeStore(config,fetcher=fetch) {
   return {
     ...makeStudentStore(config,fetcher,{seal,unseal}),
     ...makeAttendanceStore(config,fetcher,{seal,unseal}),
+    ...makeAgendaStore(config,fetcher,{seal,unseal}),
     async listAuthorizedEmails(pageToken='',temporary=false){
       let after='';
       if(pageToken){
@@ -288,9 +290,10 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));
     };
     const temporaryPublic=['temporary-users','temporary-user','temporary-login','temporary-activate','temporary-password','temporary-logout'];
+    const agenda=action==='personal-agenda';
     if(!['status','access-denied','start','callback','disconnect','logout',...temporaryPublic].includes(action)
-      &&!actionModules.has(action))return reply(404,{error:'not_found'});
-    const expected=['start','disconnect','logout','demand','classify','personal-archive','personal-restore','personal-archive-next','institutional-move','institutional-labels','occurrence','occurrence-delete','occurrence-edit','active-search-register','active-search-edit','active-search-delete','student-import','attendance-import','authorized-email','temporary-login','temporary-activate','temporary-password','temporary-logout','temporary-confirm','temporary-reset-password'].includes(action)?'POST':'GET';
+      &&!agenda&&!actionModules.has(action))return reply(404,{error:'not_found'});
+    const expected=agenda||['start','disconnect','logout','demand','classify','personal-archive','personal-restore','personal-archive-next','institutional-move','institutional-labels','occurrence','occurrence-delete','occurrence-edit','active-search-register','active-search-edit','active-search-delete','student-import','attendance-import','authorized-email','temporary-login','temporary-activate','temporary-password','temporary-logout','temporary-confirm','temporary-reset-password'].includes(action)?'POST':'GET';
     if(req.method!==expected){res.setHeader('Allow',expected);return reply(405,{error:'method_not_allowed'});}
     if(!config)return reply(action==='status'?200:503,{
       configured:false,mode:'none',connections:{general:null,personal:null},error:'not_configured',
@@ -304,7 +307,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       if(!String(req.headers['content-type']||'').startsWith('application/json'))return reply(415,{error:'invalid_body'});
       try {body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};}catch{return reply(400,{error:'invalid_body'});}
       if(!body || typeof body!=='object' || Array.isArray(body))return reply(400,{error:'invalid_body'});
-      if(action!=='logout'&&!temporaryPublic.includes(action)&&!TYPES.includes(body.type))return reply(400,{error:'invalid_type'});
+      if(!agenda&&action!=='logout'&&!temporaryPublic.includes(action)&&!TYPES.includes(body.type))return reply(400,{error:'invalid_type'});
     }
     function authorizeEmail(email,hostedDomain){
       if(email===FIXED_AUTHORIZED_EMAIL)return;
@@ -325,7 +328,10 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
         const user=await auth.user(session.auth.accessToken);
         if(user.id!==session.user.id || emailOf(user.email)!==session.user.email)throw new Error('login_required');
         session.user={id:user.id,email:emailOf(user.email)};
-        if(checkAccess)authorizeEmail(session.user.email,session.hostedDomain);
+        if(checkAccess){
+          if(session.agendaOnly)return null;
+          authorizeEmail(session.user.email,session.hostedDomain);
+        }
         return {id,key,type,session,user:session.user};
       } catch(error) {
         if(error.message!=='login_required')throw error;
@@ -466,6 +472,21 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
         if(action==='callback')return finish('inicio','personal','temporary_active');
         return reply(403,{error:'temporary_active'});
       }
+      if(agenda){
+        if(temporary)return reply(403,{error:'temporary_active'});
+        const current=await account('personal',false);
+        if(!current||!agendaAccountAllowed(current.user.email,current.session.hostedDomain))
+          return reply(401,{error:'login_required'});
+        if(!current.session.agendaOnly){
+          const connection=await store.getConnection(current.user.id,'personal');
+          if(connection?.email!==current.user.email)return reply(401,{error:'login_required'});
+        }
+        try{return reply(200,await handleAgenda({body,store,email:current.user.email}));}
+        catch(error){
+          if(error.status)return reply(error.status,{error:error.message});
+          return reply(503,{error:'agenda_unavailable'});
+        }
+      }
       if(actionModules.has(action)) {
         try {
           const module=actionModules.get(action);
@@ -589,13 +610,14 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       }
       if(action==='start') {
         const type=body.type;
+        const agendaOnly=type==='personal'&&body.agendaOnly===true&&body.route==='agenda-pessoal';
         await store.cleanup();
         const state=`${type}.${random()}`,binding=random(),nonce=random();
         const client=clientFactory(config),{codeVerifier,codeChallenge}=await client.generateCodeVerifierAsync();
         const previous=validId(jar[accountCookie(type)])?hash(jar[accountCookie(type)]):null;
-        await store.put(hash(state),{version:3,type,binding:hash(binding),nonce,codeVerifier,route:routeOf(body.route),previous},Date.now()+600000);
+        await store.put(hash(state),{version:3,type,binding:hash(binding),nonce,codeVerifier,route:routeOf(body.route),previous,agendaOnly},Date.now()+600000);
         setCookie(res,cookieName('flow',type),binding,600);
-        const authUrl=client.generateAuthUrl({scope:type==='personal'?[...SCOPES,LABEL_SCOPE,MODIFY_SCOPE]:[...SCOPES,MODIFY_SCOPE,DRIVE_METADATA_SCOPE,DRIVE_READ_SCOPE],access_type:'offline',prompt:'select_account consent',state,nonce:hash(nonce),
+        const authUrl=client.generateAuthUrl({scope:agendaOnly?['openid','email']:type==='personal'?[...SCOPES,LABEL_SCOPE,MODIFY_SCOPE]:[...SCOPES,MODIFY_SCOPE,DRIVE_METADATA_SCOPE,DRIVE_READ_SCOPE],access_type:'offline',prompt:'select_account consent',state,nonce:hash(nonce),
           code_challenge:codeChallenge,code_challenge_method:'S256',include_granted_scopes:false});
         return reply(200,{url:authUrl});
       }
@@ -616,12 +638,37 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
           if(!tokens.access_token || !tokens.id_token)throw new Error('failed');
           const ticket=await client.verifyIdToken({idToken:tokens.id_token,audience:config.clientId}),identity=ticket.getPayload();
           const email=validateAccount(identity,{emailAddress:identity?.email},hash(flow.nonce));
-          try{authorizeEmail(email,identity.hd);}catch(error){
+          const agendaOnly=type==='personal'&&flow.agendaOnly===true;
+          try{
+            if(agendaOnly){
+              if(!agendaAccountAllowed(email,identity.hd))throw new Error('access_denied');
+            }else authorizeEmail(email,identity.hd);
+          }catch(error){
             if(error.message!=='access_denied')throw error;
             const deniedTicket=random(),expiresAt=Date.now()+600000;
             await store.put('denied.'+hash(deniedTicket),{email,expiresAt},expiresAt);
             setCookie(res,'__Host-farol-access-denied',deniedTicket,600);
             return finish(flow.route,type,'access_denied');
+          }
+          async function establishSession(user,session){
+            const id=random(),expiresAt=Date.now()+TTL*1000;
+            await store.put(accountKey(type,id),{version:3,type,user:{id:user.id,email},hostedDomain:identity.hd,agendaOnly,
+              auth:{accessToken:session.access_token,refreshToken:session.refresh_token,expiresAt:Date.now()+session.expires_in*1000},expiresAt},expiresAt);
+            await discardAccount(type,current);setCookie(res,accountCookie(type),id,TTL);
+            // Invalidate browser-only cookies from the prototype.
+            for(const oldType of TYPES)setCookie(res,cookieName('session',oldType),'',0);
+            setCookie(res,'__Host-farol-portal','',0);
+          }
+          async function signIn(){
+            const session=await auth.signIn(tokens.id_token,tokens.access_token,flow.nonce),user=session.user;
+            const google=user?.identities?.find(item=>item.provider==='google' && String(item.identity_data?.sub)===String(identity.sub));
+            if(!session.access_token || !session.refresh_token || !user?.id || emailOf(user.email)!==email || !google)throw new Error('failed');
+            return session;
+          }
+          if(agendaOnly){
+            const session=await signIn();
+            await establishSession(session.user,session);
+            return finish(flow.route,type,'agenda_connected');
           }
           const scopes=String(tokens.scope||'').split(' '),capabilities={gmail:scopes.includes(READ_SCOPE)||scopes.includes(MODIFY_SCOPE),drive:scopes.includes(DRIVE_SCOPE),...(type==='personal'?{classify:scopes.includes(MODIFY_SCOPE)}:{manageInstitutional:scopes.includes(MODIFY_SCOPE),driveMetadata:scopes.includes(DRIVE_METADATA_SCOPE)||scopes.includes(DRIVE_READ_SCOPE),driveRead:scopes.includes(DRIVE_READ_SCOPE)})};
           client.setCredentials(tokens);
@@ -644,10 +691,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
               else throw error;
             }
           }
-          const session=await auth.signIn(tokens.id_token,tokens.access_token,flow.nonce),user=session.user;
-          const google=user?.identities?.find(item=>item.provider==='google' && String(item.identity_data?.sub)===String(identity.sub));
-          if(!session.access_token || !session.refresh_token || !user?.id || emailOf(user.email)!==email || !google)throw new Error('failed');
-          const owner=user.id;
+          const session=await signIn(),owner=session.user.id;
           const labelsAllowed=capabilities.gmail && (scopes.includes(LABEL_SCOPE)||scopes.includes(MODIFY_SCOPE));
           const isAdminMailbox=email===FIXED_AUTHORIZED_EMAIL;
           const registered=isAdminMailbox?null:await store.getRegisteredUser(email);
@@ -658,12 +702,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
             :isAdminMailbox||allowsModule(registered,'pessoais')||allowsModule(generalProfile,'pessoais')?PERSONAL_LABELS:[PERSONAL_ARCHIVE_LABEL];
           const labels=await mailboxLabels(client,labelsAllowed,true,expectedLabels);
           await saveConnection(owner,type,{email,capabilities,labelsAllowed,credentials:credentialsOf(client)});
-          const id=random(),expiresAt=Date.now()+TTL*1000;
-          await store.put(accountKey(type,id),{version:3,type,user:{id:owner,email},hostedDomain:identity.hd,auth:{accessToken:session.access_token,refreshToken:session.refresh_token,expiresAt:Date.now()+session.expires_in*1000},expiresAt},expiresAt);
-          await discardAccount(type,current);setCookie(res,accountCookie(type),id,TTL);
-          // Invalidate browser-only cookies from the prototype; never adopt unowned legacy connections.
-          for(const oldType of TYPES)setCookie(res,cookieName('session',oldType),'',0);
-          setCookie(res,'__Host-farol-portal','',0);
+          await establishSession(session.user,session);
           const ready=capabilities.gmail&&capabilities.drive
             &&(type==='personal'?capabilities.classify:(capabilities.manageInstitutional&&capabilities.driveMetadata&&capabilities.driveRead))
             &&labels==='ready';
@@ -680,7 +719,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       if(action==='disconnect') {
         const current=await account(body.type,false);
         if(!current)return reply(401,{error:'login_required'});
-        await store.removeConnection(current.user.id,body.type);
+        if(!current.session.agendaOnly)await store.removeConnection(current.user.id,body.type);
         await discardAccount(body.type,current);
         return reply(200,{disconnected:true});
       }
@@ -689,8 +728,14 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       for(const type of TYPES) {
         let current;
         try {
-          current=await account(type);
+          current=await account(type,false);
           if(!current)continue;
+          if(current.session.agendaOnly){
+            if(type==='personal'&&agendaAccountAllowed(current.user.email,current.session.hostedDomain))
+              connections[type]={email:current.user.email,agendaOnly:true};
+            continue;
+          }
+          authorizeEmail(current.user.email,current.session.hostedDomain);
           const connection=await store.getConnection(current.user.id,type);
           if(!connection || connection.email!==current.user.email)continue;
           const client=clientFactory(config);client.setCredentials(connection.credentials);
@@ -724,15 +769,16 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
         }
       }
       const mode=connections.general?(connections.personal?'both':'general'):(connections.personal?'personal':'none');
-      const bothAdmin=TYPES.every(type=>connections[type]?.email===FIXED_AUTHORIZED_EMAIL);
-      const occurrencesOnly=!bothAdmin&&connections.personal?.email===FIXED_AUTHORIZED_EMAIL&&!profileForModule(profiles,'inspetores-monitores');
+      const schoolConnections={...connections,personal:connections.personal?.agendaOnly?null:connections.personal};
+      const bothAdmin=TYPES.every(type=>schoolConnections[type]?.email===FIXED_AUTHORIZED_EMAIL);
+      const occurrencesOnly=!bothAdmin&&schoolConnections.personal?.email===FIXED_AUTHORIZED_EMAIL&&!profileForModule(profiles,'inspetores-monitores');
       const access=!bothAdmin&&(profiles.general||profiles.personal||occurrencesOnly)
         ?{generalUser:publicProfile(profiles.general),...(profiles.personal?{institutionalUser:publicProfile(profiles.personal)}:{}),
           settingsUser:publicProfile(profileForModule(profiles,'configuracoes')),
           occurrencesUser:publicProfile(profileForModule(profiles,'inspetores-monitores')),
-          ...await moduleConnections(profiles,connections,false,occurrencesOnly)}
-        :{modules:modulesFor(null,connections)};
-      const activeSearchConsultOnly=!bothAdmin&&connections.personal?.email===FIXED_AUTHORIZED_EMAIL&&!profileForModule(profiles,'radar');
+          ...await moduleConnections(profiles,schoolConnections,false,occurrencesOnly)}
+        :{modules:modulesFor(null,schoolConnections)};
+      const activeSearchConsultOnly=!bothAdmin&&schoolConnections.personal?.email===FIXED_AUTHORIZED_EMAIL&&!profileForModule(profiles,'radar');
       return reply(200,{configured:true,mode,connections,errors,...access,...(activeSearchConsultOnly?{activeSearchConsultOnly:true}:{}),...(Object.keys(denied).length?{denied}:{})});
     } catch(error) {
       // Do not log OAuth exceptions; they may contain credentials, codes or tokens.

@@ -40,8 +40,8 @@ function harness(overrides={}){
   await handler({url:'/api/google/'+action+query,method,body,headers:{cookie,origin,'x-farol-request':'1','content-type':'application/json'}},res);
   return {status:res.statusCode,headers,body:res.body,json:()=>JSON.parse(res.body)};
  }
- async function start(type='personal',cookie=''){
-  const result=await request('start',{method:'POST',body:{type,route:'radar'},cookie});
+ async function start(type='personal',cookie='',flow={route:'radar'}){
+  const result=await request('start',{method:'POST',body:{type,...flow},cookie});
   assert.equal(result.status,200);
   return {state:options.state,cookie:result.headers['set-cookie'][0].split(';')[0],options};
  }
@@ -523,6 +523,44 @@ test('exceção fixa não aceita aliases/endereço parecido nem dispensa identid
   const login=await h.login(email);assert.match(login.response.headers.location,/access_denied/);assert.equal(login.cookie,undefined);
  }
  h.setIdentity({email_verified:false});const invalid=await h.login('marcos.rubo@gmail.com');assert.match(invalid.response.headers.location,/wrong_account/);assert.equal(invalid.cookie,undefined);
+});
+
+test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos escolares',async()=>{
+ const h=harness();
+ const general=await h.login(GENERAL_EMAIL,'','general');
+ const email='outra.pessoa@gmail.com';
+ h.setEmail(email);
+ const flow=await h.start('personal',general.cookie,{route:'agenda-pessoal',agendaOnly:true});
+ assert.deepEqual(flow.options.scope,['openid','email']);
+ const login=await h.callback(flow,flow.cookie+'; '+general.cookie);
+ assert.match(login.headers.location,/connection=agenda_connected.*#agenda-pessoal$/);
+ const cookie=sessionCookie(login)+'; '+general.cookie;
+ const status=(await h.request('status',{cookie})).json();
+ assert.deepEqual(status.connections.personal,{email,agendaOnly:true});
+ assert.equal(status.connections.general.email,GENERAL_EMAIL);
+ assert.equal(h.connections.size,1);
+ assert.ok(h.labelRequests.every(item=>item.email===GENERAL_EMAIL));
+ assert.equal((await h.request('authorized-emails',{cookie})).status,403);
+ const calls=[];
+ h.store.personalAgenda=async params=>{calls.push(params);return {entries:[],hasMore:false};};
+ const agenda=(body,options={})=>h.request('personal-agenda',{method:'POST',body,cookie,...options});
+ assert.equal((await agenda({operation:'list'},{cookie:general.cookie})).status,401);
+ assert.equal((await agenda({operation:'list'},{origin:'https://outra.example'})).status,403);
+ assert.equal((await agenda({operation:'add-member',expectedEmail:GENERAL_EMAIL,member:email})).status,409);
+ assert.equal((await agenda({operation:'list',p_email:GENERAL_EMAIL,grupo:'outro'})).json().email,email);
+ assert.deepEqual(calls,[{p_email:email,p_operation:'list',p_filter:'Todos',p_offset:0}]);
+});
+
+test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{
+ const h=harness();
+ h.setEmail('pessoa@escola.pr.gov.br');
+ const flow={route:'agenda-pessoal',agendaOnly:true};
+ const denied=await h.callback(await h.start('personal','',flow));
+ assert.match(denied.headers.location,/access_denied/);
+ h.setIdentity({hd:'escola.pr.gov.br'});
+ const login=await h.callback(await h.start('personal','',flow));
+ assert.match(login.headers.location,/agenda_connected/);
+ assert.ok(sessionCookie(login));
 });
 
 test('contas Workspace @escola conectam nas duas opções com autorização apenas da própria conta',async()=>{

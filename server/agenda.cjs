@@ -1,0 +1,65 @@
+'use strict';
+
+const statuses=['Todos','Atrasado','Agendado','Realizado','Arquivado'];
+const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\.com)$/;
+const uuidPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const fail=(message,status)=>Object.assign(new Error(message),{status});
+
+function agendaAccountAllowed(email,hostedDomain){
+  return emailPattern.test(email)
+    &&(email.endsWith('@gmail.com')||typeof hostedDomain==='string'&&Boolean(hostedDomain.trim()));
+}
+
+function makeAgendaStore(config,fetcher,{seal,unseal}){
+  return {
+    async personalAgenda(params,description){
+      const key=id=>'agenda.'+id;
+      if(description!==undefined)params.p_description=seal(description,config.key,key(params.p_id));
+      const response=await fetcher(config.storage+'/rest/v1/rpc/farol_personal_agenda',{
+        method:'POST',headers:{apikey:config.serviceKey,Authorization:'Bearer '+config.serviceKey,'Content-Type':'application/json'},
+        body:JSON.stringify(params),signal:AbortSignal.timeout(10000)
+      });
+      const result=await response.json().catch(()=>null);
+      if(!response.ok){
+        if(['42P01','42883','PGRST202'].includes(result?.code))throw fail('agenda_setup_required',503);
+        throw fail('agenda_unavailable',503);
+      }
+      if(result?.error)throw fail(result.error,409);
+      if(result?.entries){
+        result.entries=result.entries.map(item=>({...item,description:unseal(item.description,config.key,key(item.id))}));
+      }
+      return result;
+    }
+  };
+}
+
+async function handleAgenda({body,store,email}){
+  const {operation,expectedEmail}=body;
+  const params={p_email:email,p_operation:operation};
+  if(operation!=='list'&&expectedEmail!==email)throw fail('account_changed',409);
+  if(operation==='list'){
+    const {filter='Todos',offset=0}=body;
+    if(!statuses.includes(filter)||!Number.isSafeInteger(offset)||offset<0||offset>2147483597)
+      throw fail('invalid_agenda',400);
+    return {...await store.personalAgenda({...params,p_filter:filter,p_offset:offset}),email};
+  }
+  if(operation==='members')return store.personalAgenda(params);
+  if(operation==='add-member'){
+    const member=typeof body.member==='string'?body.member.trim().toLowerCase():'';
+    if(member.length>254||!emailPattern.test(member)||member.split('@')[0].length>64)
+      throw fail('invalid_agenda_email',400);
+    return store.personalAgenda({...params,p_member:member});
+  }
+  if(operation!=='create'&&operation!=='edit')throw fail('invalid_agenda',400);
+  const {id,date,time,status='automatic',revision}=body;
+  const description=typeof body.description==='string'?body.description.trim():'';
+  const dateTime=typeof date==='string'?new Date(date+'T00:00:00Z'):null;
+  if(typeof id!=='string'||!uuidPattern.test(id)||!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'
+    ||!Number.isFinite(dateTime.getTime())||dateTime.toISOString().slice(0,10)!==date
+    ||typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!description||description.length>4000||description.includes('\0')
+    ||(operation==='create'?status!=='automatic':!['automatic','Realizado','Arquivado'].includes(status)
+      ||!Number.isInteger(revision)||revision<1||revision>2147483647))throw fail('invalid_agenda',400);
+  return store.personalAgenda({...params,p_id:id,p_date:date,p_time:time,p_status:status,p_revision:revision},description);
+}
+
+module.exports={agendaAccountAllowed,makeAgendaStore,handleAgenda};

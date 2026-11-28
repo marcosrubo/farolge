@@ -10,7 +10,7 @@
   <link rel="icon" href="arte/farol-ge-simbolo-quadrado.png">
   <link rel="apple-touch-icon" href="/arte/farol-ge-simbolo-quadrado.png">
   <meta name="apple-mobile-web-app-title" content="FAROL GE">
-  <link rel="stylesheet" href="styles.css?v=20261126-student-rows">
+  <link rel="stylesheet" href="styles.css?v=20261128-agenda">
   <script src="network.js?v=20261118-log1" defer></script>
   <script src="config.js?v=20261117-25" defer></script>
   <script src="demands.js?v=20261126-arquivo2" defer></script>
@@ -26,7 +26,8 @@
   <script src="temporary-access.js?v=20261119-settings2" defer></script>
   <script src="archive-inbox.js?v=20261126-arquivo2" defer></script>
   <script src="active-search.js?v=20261126-student-rows" defer></script>
-  <script src="app.js?v=20261126-active-search2" defer></script>
+  <script src="agenda.js?v=20261128-agenda" defer></script>
+  <script src="app.js?v=20261128-agenda" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -36,6 +37,7 @@
       <p id="network-ip" role="status">IP público: consultando…</p>
       <button id="network-refresh" type="button">Atualizar IP</button>
     </div>
+    <button id="agenda-bonus" class="button primary" type="button"><strong>BÔNUS:</strong><br>agenda pessoal</button>
     <div class="school-block"><img class="school-emblem" src="arte/thiago-terra-identidade-original.png" width="48" height="48" alt="Emblema do colégio"><span class="school-avatar" hidden>TT</span><div><strong class="school-name-lines" data-school>COLÉGIO ESTADUAL<br>CÍVICO MILITAR<br>THIAGO TERRA</strong><small hidden></small></div></div>
     <p class="nav-caption">ESPAÇO DE TRABALHO</p>
     <nav id="navigation"></nav>
@@ -88,6 +90,7 @@
     <h2 id="email-connection-title">Conectar e-mail institucional</h2>
     <p id="email-connection-description"></p>
     <p id="email-connection-availability" class="email-connection-availability">Verificando a disponibilidade da conexão Google…</p>
+    <div id="email-connection-services">
     <p id="email-connection-labels" hidden>Na conexão Pessoal, solicitamos permissão para gerenciar marcadores do Gmail. A conexão Pessoal verifica GE_ArquivoMorto_Pessoal e cria o marcador se estiver ausente. Na conta Pessoal de Marcos ou quando o cadastro da Geral ou da Pessoal habilita Demandas PESSOAIS, verificamos e criamos somente os que faltarem: GE_ME DEVEM, GE_MINHAS, GE_DEVO e GE_Despachadas. Ao classificar uma mensagem, adicionaremos a categoria escolhida e GE_Despachadas e a retiraremos da Caixa de entrada, preservando outras etiquetas e o estado de leitura. Categorias adicionais podem ser aplicadas ao abrir a conversa. A permissão de modificar o Gmail exibida pelo Google é mais ampla; o FAROL limita a escrita à preparação dos marcadores e às movimentações das mensagens escolhidas. Arquivo Morto aplica GE_ArquivoMorto_Pessoal e retira as etiquetas das listas de demandas e da Caixa de entrada. Na lista Arquivo Morto, Voltar p/ Cx Entrada troca esse marcador por INBOX. Não envia, exclui ou marca mensagens como lidas.</p>
     <p>Em Demandas PESSOAIS, o FAROL consulta as conversas dos três marcadores e lista os e-mails da Caixa de entrada e de GE_Despachadas para classificação. Adicionar uma categoria mantém GE_Despachadas e as categorias anteriores. O responsável é separado por categoria; em GE_MINHAS é automaticamente o e-mail da conta Pessoal. Prazos, responsáveis, conclusão e histórico são guardados no FAROL; o conteúdo dos e-mails não é gravado no banco.</p>
     <p id="email-general-labels" hidden>Na conexão GERAL, solicitaremos permissão para modificar o Gmail. Ao conectar ou revisar a autorização, verificamos GE_Anuais e GE_ArquivoMorto_Geral e criamos os que faltarem. Na conta Geral de Marcos ou quando seu cadastro habilita Demandas INSTITUCIONAIS, a preparação também inclui GE_Classificadas e GE_Arquivadas. O botão Preparar marcadores usa a caixa que o quadro consulta. Classificar move a mensagem da Caixa de entrada para GE_Classificadas após salvar uma data limite. Registrar uma demanda anual move a mensagem para GE_Anuais após salvar as observações. Arquivar usa GE_Arquivadas. Arquivo Morto aplica GE_ArquivoMorto_Geral e retira a mensagem da Caixa de Entrada, de Classificadas, de Anuais e de Arquivadas. Na lista Arquivo Morto, Voltar p/ Cx Entrada troca esse marcador por INBOX. Preservamos os outros marcadores e o estado de leitura. O Google apresenta uma permissão ampla, que pode incluir composição e envio. O FAROL limita a escrita à preparação de marcadores e às movimentações escolhidas pelo usuário. O Supabase guarda o prazo ou as observações e o e-mail da conta GERAL de forma criptografada, vinculados à chave da mensagem.</p>
@@ -98,12 +101,13 @@
     <p>Na conexão Pessoal institucional, os módulos disponíveis seguem o cadastro do e-mail verificado pelo Google.</p>
     <p>A senha da conta Google será informada apenas ao Google. O FAROL GE solicitará consulta ao Gmail e acesso para consultar, criar e alterar arquivos do Drive criados pelo aplicativo ou selecionados para uso nele. Essa permissão não concede acesso irrestrito ao Drive.</p>
     <p id="email-drive-metadata" hidden>Na conta GERAL, solicitamos consulta de metadados (drive.metadata.readonly) e leitura de arquivos (drive.readonly). O Google concede consulta e leitura em todo o Drive acessível à conta, inclusive compartilhados. O FAROL lista FarolGE/FaltasSemanais e FarolGE/ListaAlunos. Em ListaAlunos, consulta uma faixa limitada de cada PDF para identificar sua data/hora de geração; ao clicar em Carregar, lê o relatório escolhido para importar Escola, CGM, Nome, Série, Turma e Turno no Supabase. Os campos pessoais de alunos e o texto das ocorrências ficam criptografados e vinculados à Geral. Essa leitura não permite alterar ou excluir arquivos. A conexão Pessoal mantém suas permissões anteriores.</p>
+    </div>
     <p>Consulte a <a href="privacidade.html" target="_blank" rel="noopener noreferrer">Política de Privacidade (abre em outra aba)</a> antes de autorizar a conexão.</p>
     <div class="button-row"><button type="button" class="button primary" id="email-connection-continue" hidden>Continuar com Google</button><form method="dialog"><button class="button" autofocus>Fechar</button></form></div>
   </dialog>
   <dialog id="access-denied-dialog" aria-labelledby="access-denied-title" aria-describedby="access-denied-description">
     <h2 id="access-denied-title">Acesso não autorizado</h2>
-    <p id="access-denied-description">As conexões Google Geral e Pessoal aceitam contas institucionais @escola.pr.gov.br e marcos.rubo@gmail.com. Usuários cadastrados podem se identificar pela Conexão temporária.</p>
+    <p id="access-denied-description">Para módulos escolares, use a conta institucional @escola.pr.gov.br ou a conta de Marcos, conforme o seu acesso. Usuários cadastrados podem se identificar pela Conexão temporária. A Agenda Pessoal aceita qualquer conta verificada @escola.pr.gov.br ou @gmail.com na conexão Pessoal.</p>
     <p id="access-denied-email"></p>
     <div class="button-row"><a id="access-denied-support" class="button primary" target="_blank" rel="noopener noreferrer">entrar em contato com o suporte</a><form method="dialog"><button type="submit" class="button" id="access-denied-cancel" autofocus>cancelar</button></form></div>
   </dialog>
