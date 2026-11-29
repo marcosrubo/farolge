@@ -303,7 +303,8 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 #student-import-table th,#student-import-table td{padding:10px 12px}
 #student-import-table td:last-child{min-width:12ch;white-space:normal;overflow-wrap:anywhere}
 
-.agenda-shortcuts{display:flex;align-items:center;gap:8px;margin:0 9px 14px}
+.agenda-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 9px 14px}
+#agenda-actions{display:flex;align-items:center;gap:inherit}
 .agenda-shortcuts .button{border-color:#91ab98;line-height:1.35}
 #agenda-bonus[aria-pressed="true"]{background:#dce8c9;color:#264838}
 .agenda-workspace{max-width:960px;padding-bottom:24px}
@@ -345,6 +346,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
   [data-agenda-open="true"] .email-connections{display:none}
   [data-agenda-open="true"] .workspace{margin-left:0}
   [data-agenda-open="true"] .agenda-shortcuts{margin:0}
+  [data-agenda-open="true"] .agenda-shortcuts .button{padding-inline:8px}
   .agenda-workspace{padding:18px 16px 24px}
   .agenda-heading h1{font-size:clamp(18px,5.8vw,25px)}
   .agenda-heading .button{padding-inline:9px}

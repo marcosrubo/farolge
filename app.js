@@ -100,6 +100,7 @@ function render(){
   const agenda=route==='agenda-pessoal';
   document.querySelector('html').setAttribute('data-agenda-open',String(agenda));
   document.querySelector('#agenda-bonus').setAttribute('aria-pressed',String(agenda));
+  document.querySelector('#agenda-actions').hidden=!agenda;
   const requested=modules.find(item=>item.id===(analysis||activeSearch?'radar':route));
   const enabled=requested&&(allowedModules.has(requested.id)||(activeSearch&&activeSearchConsultOnly));
   const waitingForOverview=enabled&&requested.id==='inicio'&&!overviewSelected;
@@ -429,10 +430,14 @@ window.addEventListener('hashchange',event=>{
 });
 updateSchool();
 setupEmailConnections();
+function returnFromAgenda(){
+  if(agendaReturnHash==='#inicio'&&allowedModules.has('inicio'))overviewSelected=true;
+  location.hash=agendaReturnHash;
+}
+document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
 document.querySelector('#agenda-bonus').addEventListener('click',()=>{
   if(location.hash==='#agenda-pessoal'){
-    if(agendaReturnHash==='#inicio'&&allowedModules.has('inicio'))overviewSelected=true;
-    location.hash=agendaReturnHash;
+    returnFromAgenda();
   }else{
     agendaReturnHash=location.hash;
     location.hash='#agenda-pessoal';

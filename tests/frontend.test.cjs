@@ -31,6 +31,7 @@ test('bônus abre a Agenda Pessoal fora do menu escolar e oferece conexão de id
  assert.equal(h.get('#breadcrumb-title').textContent,'Agenda Pessoal');
  assert.equal(h.get('#agenda-bonus').attributes['aria-pressed'],'true');
  assert.equal(h.get('html').attributes['data-agenda-open'],'true');
+ assert.equal(h.get('#agenda-actions').hidden,false);
  assert.equal(mounts[0][0],h.get('#agenda-board'));
  assert.equal(mounts[0][2],h.get('#agenda-sharing-open'));
  assert.ok(!h.get('#navigation').innerHTML.includes('#agenda-pessoal'));
@@ -40,10 +41,11 @@ test('bônus abre a Agenda Pessoal fora do menu escolar e oferece conexão de id
  assert.deepEqual(JSON.parse(h.requests.find(r=>r.url.endsWith('/start')).opts.body),{
   type:'personal',route:'agenda-pessoal',agendaOnly:true
  });
- h.get('#agenda-bonus').listeners.click();
+ h.get('#agenda-return').listeners.click();
  h.window.listeners.hashchange();
  assert.equal(h.context.location.hash,'#radar');
  assert.equal(h.get('html').attributes['data-agenda-open'],'false');
+ assert.equal(h.get('#agenda-actions').hidden,true);
 });
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null}});await settle();
