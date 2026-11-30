@@ -45,11 +45,9 @@
         <h1 id="agenda-title">Agenda Pessoal</h1>
         <button class="button" type="button" data-agenda-new aria-haspopup="dialog" hidden>Novo compromisso</button>
       </div>
-      <label id="agenda-owner-filter-field" class="field" hidden>Ver compromissos de
-        <select id="agenda-owner-filter" class="form-control">
-          <option value="${groupOwner}">${groupLabel}</option>
-        </select>
-      </label>
+      <select id="agenda-owner-filter" class="form-control" aria-label="Filtrar por responsável" hidden>
+        <option value="${groupOwner}">${groupLabel}</option>
+      </select>
       <div id="agenda-access" hidden>
         <button class="button primary" type="button" data-agenda-connect>Conectar conta Pessoal</button>
       </div>
@@ -131,7 +129,7 @@
       </dialog>`;
 
     const find=selector=>root.querySelector(selector);
-    const ownerFilter=find('#agenda-owner-filter'),ownerFilterField=find('#agenda-owner-filter-field');
+    const ownerFilter=find('#agenda-owner-filter');
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
     const pages=find('.agenda-pages'),previous=find('[data-agenda-previous]'),next=find('[data-agenda-next]');
@@ -189,7 +187,7 @@
       editForm.reset();
       memberForm.reset();
       find('input[name="agenda-filter"]').checked=true;
-      sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilterField.hidden=true;
+      sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
@@ -209,12 +207,16 @@
         when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
         const description=document.createElement('p');
         description.textContent=entry.description;
-        const owner=document.createElement('small');
-        owner.className='agenda-entry-owner';
-        owner.textContent=entry.joint?groupLabel:entry.owner||unknownOwner;
         const summary=document.createElement('div');
         summary.className='agenda-entry-summary';
-        summary.append(description,owner);
+        summary.append(description);
+        const ownerLabel=entry.joint?groupLabel:entry.owner?'':unknownOwner;
+        if(ownerLabel){
+          const owner=document.createElement('small');
+          owner.className='agenda-entry-owner';
+          owner.textContent=ownerLabel;
+          summary.append(owner);
+        }
         const status=document.createElement('span');
         status.textContent=entry.status;
         const actions=document.createElement('div');
@@ -275,7 +277,7 @@
         updateGroupMembers(result.members);
         offset=targetOffset;
         access.hidden=true;
-        sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilterField.hidden=false;
+        sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=false;
         renderEntries(result.entries,result.hasMore);
         feedback.textContent=notice;
       }catch(error){

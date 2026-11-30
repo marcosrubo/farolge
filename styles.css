@@ -318,7 +318,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .agenda-heading h1{margin:0}
 .agenda-heading .button{flex-shrink:0}
-#agenda-owner-filter-field{width:min(100%,340px);margin:14px 0 0}
+#agenda-owner-filter{width:min(100%,340px);margin:5px 0 0}
 #agenda-access{margin-top:16px}
 .agenda-filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;margin:12px -4px;padding:4px}
 .agenda-filters::-webkit-scrollbar{display:none}
