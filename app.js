@@ -89,6 +89,7 @@ function renderDevelopment(id){
 function render(){
   window.FarolAgenda?.unmount();
   document.querySelector('html').setAttribute('data-agenda-exited',String(agendaExited));
+  document.querySelector('#agenda-exit-notice').hidden=!agendaExited;
   if(agendaExited){
     document.querySelector('#main').innerHTML='';
     document.title='FAROL GE';
@@ -493,9 +494,11 @@ function returnFromAgenda(){
 document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
 document.querySelector('#agenda-exit').addEventListener('click',()=>{
   rememberAgendaRoute({exit:true});
+  window.close();
+  if(window.closed)return;
   agendaExited=true;
   render();
-  window.close();
+  document.querySelector('#agenda-exit-ok').focus();
 });
 function resumeAgenda(){
   agendaExited=false;
@@ -505,6 +508,7 @@ function resumeAgenda(){
   document.querySelector('#main').focus({preventScroll:true});
   window.FarolRefreshConnections?.();
 }
+document.querySelector('#agenda-exit-ok').addEventListener('click',resumeAgenda);
 document.addEventListener('visibilitychange',()=>{
   if(agendaExited&&!document.hidden)resumeAgenda();
 });

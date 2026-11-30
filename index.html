@@ -10,7 +10,7 @@
   <link rel="icon" href="arte/farol-ge-simbolo-quadrado.png">
   <link rel="apple-touch-icon" href="/arte/farol-ge-simbolo-quadrado.png">
   <meta name="apple-mobile-web-app-title" content="FAROL GE">
-  <link rel="stylesheet" href="styles.css?v=20261130-agenda-close">
+  <link rel="stylesheet" href="styles.css?v=20261130-agenda-close-notice">
   <script src="network.js?v=20261118-log1" defer></script>
   <script src="config.js?v=20261117-25" defer></script>
   <script src="demands.js?v=20261126-arquivo2" defer></script>
@@ -27,7 +27,7 @@
   <script src="archive-inbox.js?v=20261126-arquivo2" defer></script>
   <script src="active-search.js?v=20261126-student-rows" defer></script>
   <script src="agenda.js?v=20261130-agenda-status" defer></script>
-  <script src="app.js?v=20261130-agenda-close" defer></script>
+  <script src="app.js?v=20261130-agenda-close-notice" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -70,6 +70,10 @@
     </section>
     <main id="main" class="empty-workspace" tabindex="-1" aria-labelledby="breadcrumb-title"></main>
   </div>
+  <section id="agenda-exit-notice" aria-labelledby="agenda-exit-title" hidden>
+    <h1 id="agenda-exit-title">Aplicativo ENCERRADO!</h1>
+    <button id="agenda-exit-ok" class="button primary" type="button">OK</button>
+  </section>
   <dialog id="temporary-dialog" aria-labelledby="temporary-title">
     <h2 id="temporary-title">Quem é você?</h2>
     <p id="temporary-person" hidden></p>
