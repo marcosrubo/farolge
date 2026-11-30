@@ -25,6 +25,7 @@ const modules = [
 window.FarolMenuModules=modules;
 let archiveReturnHash='';
 let agendaReturnHash='';
+let agendaExited=false;
 const agendaHash='#agenda-pessoal';
 const agendaRouteKey='farol-reabrir-agenda';
 let allowedModules=new Set(['bi-seed']),temporaryUser=null,moduleUserKey=null,overviewSelected=false,activeSearchConsultOnly=false;
@@ -87,6 +88,13 @@ function renderDevelopment(id){
 
 function render(){
   window.FarolAgenda?.unmount();
+  document.querySelector('html').setAttribute('data-agenda-exited',String(agendaExited));
+  document.querySelector('#agenda-exit-screen').hidden=!agendaExited;
+  if(agendaExited){
+    document.querySelector('#main').innerHTML='';
+    document.title='FAROL GE';
+    return;
+  }
   window.FarolArchiveInbox?.unmount();
   window.FarolDemands?.unmount();
   window.FarolInstitutional?.unmount();
@@ -403,19 +411,28 @@ function setupEmailConnections(){
   window.addEventListener('farol-connections-refresh',refresh);
   window.addEventListener('focus',refresh);
   window.addEventListener('online',refresh);
-  window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+  window.addEventListener('pageshow',event=>{
+    if(!event.persisted)return;
+    if(agendaExited)resumeAgenda();
+    else refresh();
+  });
   refresh();
 }
 
-function rememberAgendaRoute(restore=false){
-  if(!window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches)return;
+function rememberAgendaRoute({restore=false,exit=false}={}){
+  const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
   try {
     const storage=window.localStorage;
-    if(restore&&!location.hash&&storage.getItem(agendaRouteKey)==='1'){
+    if(exit){
+      storage.setItem(agendaRouteKey,'sair');
+      return;
+    }
+    const saved=storage.getItem(agendaRouteKey);
+    if(restore&&!location.hash&&(saved==='sair'||mobile&&saved==='1')){
       window.history.replaceState(window.history.state,'',location.pathname+location.search+agendaHash);
     }
-    if(location.hash===agendaHash)storage.setItem(agendaRouteKey,'1');
-    else storage.removeItem(agendaRouteKey);
+    if(location.hash===agendaHash&&mobile)storage.setItem(agendaRouteKey,'1');
+    else if(mobile||saved==='sair')storage.removeItem(agendaRouteKey);
   }catch{
     // A navegação continua disponível quando o navegador bloqueia o armazenamento.
   }
@@ -433,6 +450,7 @@ document.querySelector('#navigation').addEventListener('click',event=>{
   if(link.getAttribute?.('href')===location.hash)window.FarolRefreshConnections?.();
 });
 window.addEventListener('hashchange',event=>{
+  agendaExited=false;
   rememberAgendaRoute();
   if(location.hash==='#arquivo-morto'&&event?.oldURL){
     const previous=new URL(event.oldURL).hash;
@@ -445,7 +463,7 @@ window.addEventListener('hashchange',event=>{
   window.scrollTo(0,0);
   window.FarolRefreshConnections?.();
 });
-rememberAgendaRoute(true);
+rememberAgendaRoute({restore:true});
 updateSchool();
 setupEmailConnections();
 function returnFromAgenda(){
@@ -453,6 +471,24 @@ function returnFromAgenda(){
   location.hash=agendaReturnHash;
 }
 document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
+document.querySelector('#agenda-exit').addEventListener('click',()=>{
+  rememberAgendaRoute({exit:true});
+  agendaExited=true;
+  render();
+  document.querySelector('#agenda-exit-screen').focus();
+  window.close();
+});
+function resumeAgenda(){
+  agendaExited=false;
+  rememberAgendaRoute();
+  render();
+  document.querySelector('#main').focus({preventScroll:true});
+  window.FarolRefreshConnections?.();
+}
+document.querySelector('#agenda-resume').addEventListener('click',resumeAgenda);
+document.addEventListener('visibilitychange',()=>{
+  if(agendaExited&&!document.hidden)resumeAgenda();
+});
 document.querySelector('#agenda-bonus').addEventListener('click',()=>{
   if(location.hash===agendaHash){
     returnFromAgenda();

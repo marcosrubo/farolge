@@ -10,7 +10,7 @@
   <link rel="icon" href="arte/farol-ge-simbolo-quadrado.png">
   <link rel="apple-touch-icon" href="/arte/farol-ge-simbolo-quadrado.png">
   <meta name="apple-mobile-web-app-title" content="FAROL GE">
-  <link rel="stylesheet" href="styles.css?v=20261130-agenda-status">
+  <link rel="stylesheet" href="styles.css?v=20261130-agenda-exit">
   <script src="network.js?v=20261118-log1" defer></script>
   <script src="config.js?v=20261117-25" defer></script>
   <script src="demands.js?v=20261126-arquivo2" defer></script>
@@ -27,7 +27,7 @@
   <script src="archive-inbox.js?v=20261126-arquivo2" defer></script>
   <script src="active-search.js?v=20261126-student-rows" defer></script>
   <script src="agenda.js?v=20261130-agenda-status" defer></script>
-  <script src="app.js?v=20261130-agenda-status" defer></script>
+  <script src="app.js?v=20261130-agenda-exit" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -41,7 +41,10 @@
       <button id="agenda-bonus" class="button primary" type="button" aria-pressed="false"><strong>BÔNUS:</strong><br>agenda pessoal</button>
       <div id="agenda-actions" hidden>
         <button id="agenda-sharing-open" class="button primary" type="button" aria-haspopup="dialog" aria-controls="agenda-sharing" hidden>Compartilhamento</button>
-        <button id="agenda-return" class="button" type="button">Retornar</button>
+        <div class="agenda-exit-actions">
+          <button id="agenda-return" class="button" type="button">Retornar</button>
+          <button id="agenda-exit" class="button" type="button">Sair</button>
+        </div>
       </div>
     </div>
     <div class="school-block"><img class="school-emblem" src="arte/thiago-terra-identidade-original.png" width="48" height="48" alt="Emblema do colégio"><span class="school-avatar" hidden>TT</span><div><strong class="school-name-lines" data-school>COLÉGIO ESTADUAL<br>CÍVICO MILITAR<br>THIAGO TERRA</strong><small hidden></small></div></div>
@@ -67,6 +70,11 @@
     </section>
     <main id="main" class="empty-workspace" tabindex="-1" aria-labelledby="breadcrumb-title"></main>
   </div>
+  <section id="agenda-exit-screen" class="development-content" aria-labelledby="agenda-exit-title" tabindex="-1" hidden>
+    <h1 id="agenda-exit-title">Você saiu da Agenda Pessoal</h1>
+    <p>Você pode fechar esta janela.</p>
+    <button id="agenda-resume" class="button primary" type="button">Abrir Agenda Pessoal</button>
+  </section>
   <dialog id="temporary-dialog" aria-labelledby="temporary-title">
     <h2 id="temporary-title">Quem é você?</h2>
     <p id="temporary-person" hidden></p>

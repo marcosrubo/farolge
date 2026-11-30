@@ -15,7 +15,7 @@ function ui(status={configured:false,connections:{general:null,personal:null}},s
  const location={hash,search,pathname:'/'};
  const window={FAROL_CONFIG:{schoolName:'Escola',schoolInitials:'E'},listeners:{},addEventListener(name,fn){this.listeners[name]=fn;},location:{assign(url){window.destination=url;}},history:{replaceState(state,title,path){location.hash=new URL(path,'https://farol.example').hash;}},scrollTo(){}};
  Object.assign(window,modules);
- const document={querySelector:get,querySelectorAll:s=>s==='[data-connect-email]'?connect:s==='[data-disconnect-email]'?disconnect:[]};
+ const document={querySelector:get,querySelectorAll:s=>s==='[data-connect-email]'?connect:s==='[data-disconnect-email]'?disconnect:[],listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}};
  const context=vm.createContext({window,document,location,URL,URLSearchParams,setTimeout:(callback,delay)=>{timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout:id=>timers.delete(id),fetch:async(url,opts)=>{requests.push({url,opts});if(url.endsWith('/status')&&typeof status==='function')return status();return {ok:true,json:async()=>url.endsWith('/start')?{url:'https://accounts.google.com/o/oauth2/v2/auth?state=fake'}:url.endsWith('/access-denied')?{email:status.claimEmail}:status};}});
  vm.runInContext(fs.readFileSync('app.js','utf8'),context);
  return {get,connect,disconnect,requests,window,context,timers};
@@ -67,6 +67,33 @@ test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferênc
  assert.equal(ui(undefined,'',mobile,'').context.location.hash,'');
  first.window.listeners.hashchange();
  assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
+});
+test('Sair guarda a Agenda Pessoal antes de pedir fechamento e permite reabrir',()=>{
+ const data=new Map();
+ const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const desktop={localStorage,matchMedia:()=>({matches:false})};
+ let closeCalls=0;
+ const h=ui(undefined,'',{...desktop,close(){
+  assert.deepEqual([...data.values()],['sair']);
+  closeCalls++;
+ }},'#agenda-pessoal');
+ h.get('#agenda-exit').listeners.click();
+ assert.equal(closeCalls,1);
+ assert.equal(h.get('html').attributes['data-agenda-exited'],'true');
+ assert.equal(h.get('#agenda-exit-screen').hidden,false);
+ assert.equal(h.get('#main').innerHTML,'');
+ assert.equal(h.context.location.hash,'#agenda-pessoal');
+ const reopened=ui(undefined,'',desktop,'');
+ assert.equal(reopened.context.location.hash,'#agenda-pessoal');
+ assert.equal(reopened.get('#agenda-exit-screen').hidden,true);
+ h.context.document.hidden=true;
+ h.context.document.listeners.visibilitychange();
+ assert.equal(h.get('#agenda-exit-screen').hidden,false);
+ h.context.document.hidden=false;
+ h.context.document.listeners.visibilitychange();
+ assert.equal(h.get('#agenda-exit-screen').hidden,true);
+ assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
+ assert.ok(h.requests.every(({url})=>url.endsWith('/status')));
 });
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null}});await settle();
