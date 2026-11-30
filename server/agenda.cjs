@@ -1,7 +1,8 @@
 'use strict';
 
-const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Realizado','Arquivado'];
+const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Recorrente','Realizado','Arquivado'];
 const manualStatuses=['Realizado','Arquivado'];
+const recurrenceLimits={semanal:7,mensal:31,anual:12};
 const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\.com)$/;
 const uuidPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const fail=(message,status)=>Object.assign(new Error(message),{status});
@@ -52,7 +53,7 @@ async function handleAgenda({body,store,email}){
     return store.personalAgenda({...params,p_member:member});
   }
   if(!['create','edit','update-status'].includes(operation))throw fail('invalid_agenda',400);
-  const {id,date,time,status='automatic',revision}=body;
+  const {id,date,time,status='automatic',revision,recurrence=null,recurrenceValue=null}=body;
   if(typeof id!=='string'||!uuidPattern.test(id)
     ||(operation!=='create'&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
   if(operation==='update-status'){
@@ -60,12 +61,21 @@ async function handleAgenda({body,store,email}){
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
   }
   const description=typeof body.description==='string'?body.description.trim():'';
-  const dateTime=typeof date==='string'?new Date(date+'T00:00:00Z'):null;
-  if(!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'
-    ||!Number.isFinite(dateTime.getTime())||dateTime.toISOString().slice(0,10)!==date
-    ||typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!description||description.length>4000||description.includes('\0')
+  const validTime=typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const recurring=recurrence!==null;
+  if(!description||description.length>4000||description.includes('\0')
     ||(status!=='automatic'&&(operation==='create'||!manualStatuses.includes(status))))throw fail('invalid_agenda',400);
-  return store.personalAgenda({...params,p_id:id,p_date:date,p_time:time,p_status:status,p_revision:revision},description);
+  if(recurring){
+    if(typeof recurrence!=='string'||!Object.hasOwn(recurrenceLimits,recurrence)||!Number.isInteger(recurrenceValue)
+      ||recurrenceValue<1||recurrenceValue>recurrenceLimits[recurrence]||date!=null||status==='Realizado'
+      ||(!validTime&&time!=null&&time!==''))throw fail('invalid_agenda_recurrence',400);
+  }else{
+    const dateTime=typeof date==='string'?new Date(date+'T00:00:00Z'):null;
+    if(!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'||!Number.isFinite(dateTime.getTime())
+      ||dateTime.toISOString().slice(0,10)!==date||!validTime||recurrenceValue!==null)throw fail('invalid_agenda',400);
+  }
+  const schedule=recurring?{p_recurrence:recurrence,p_recurrence_value:recurrenceValue,p_time:time||null}:{p_date:date,p_time:time};
+  return store.personalAgenda({...params,...schedule,p_id:id,p_status:status,p_revision:revision},description);
 }
 
 module.exports={agendaAccountAllowed,makeAgendaStore,handleAgenda};

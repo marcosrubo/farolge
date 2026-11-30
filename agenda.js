@@ -1,10 +1,16 @@
 'use strict';
 
 (() => {
-  const filters=['Todos','Atrasado/Agendado','Realizado','Arquivado'];
+  const filters=['Todos','Atrasado/Agendado','Recorrente','Realizado','Arquivado'];
+  const schedules={
+    semanal:{label:'Semanal',field:'Dia da semana',values:['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo']},
+    mensal:{label:'Mensal',field:'Dia do mês',values:Array.from({length:31},(_,index)=>'Dia '+(index+1))},
+    anual:{label:'Anual',field:'Mês',values:['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']}
+  };
   const pageSize=50;
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
+    invalid_agenda_recurrence:'Confira a frequência e o dia ou mês do compromisso recorrente.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     agenda_member_group:'Este e-mail já tem compromissos ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
@@ -39,7 +45,7 @@
       </div>
       <p id="agenda-feedback" role="status"></p>
       <div id="agenda-content" hidden>
-        <div class="agenda-filters" role="group" aria-label="Status dos compromissos">
+        <div class="agenda-filters" role="group" aria-label="Filtros dos compromissos">
           ${filters.map((status,index)=>`<label><input type="radio" name="agenda-filter" value="${status}" ${index===0?'checked':''}><span>${status}</span></label>`).join('')}
         </div>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
@@ -76,14 +82,30 @@
         <h2 id="agenda-edit-title"></h2>
         <form id="agenda-edit-form">
           <div class="agenda-datetime">
-            <label class="field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
-            <label class="field">Hora de Brasília <input class="form-control" type="time" name="time" required></label>
+            <label class="field" id="agenda-date-field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+            <label class="field"><span id="agenda-time-label">Hora de Brasília</span> <input class="form-control" type="time" name="time" required></label>
           </div>
+          <label class="agenda-recurrence-toggle" id="agenda-recurrence-toggle">
+            <input type="checkbox" name="recurring" aria-controls="agenda-recurrence-fields"> Recorrente
+          </label>
+          <fieldset id="agenda-recurrence-fields" class="agenda-datetime" hidden disabled>
+            <legend>Recorrência</legend>
+            <label class="field">Frequência
+              <select class="form-control" name="recurrence" required>
+                <option value="">Selecione</option>
+                ${Object.entries(schedules).map(([key,item])=>`<option value="${key}">${item.label}</option>`).join('')}
+              </select>
+            </label>
+            <label class="field" id="agenda-recurrence-value-field" hidden>
+              <span id="agenda-recurrence-value-label"></span>
+              <select class="form-control" name="recurrenceValue" required disabled></select>
+            </label>
+          </fieldset>
           <label class="field">Descrição <textarea class="form-control" name="description" rows="4" maxlength="4000" required></textarea></label>
           <label class="field" id="agenda-status-field">Status
             <select class="form-control" name="status">
               <option value="automatic">Atrasado/Agendado conforme data e hora</option>
-              <option>Realizado</option>
+              <option value="Realizado">Realizado</option>
               <option>Arquivado</option>
             </select>
           </label>
@@ -105,6 +127,8 @@
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
+    const {date,time,recurring,recurrence,recurrenceValue,status:editStatus}=editForm.elements;
+    const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
     async function api(operation,fields={}){
@@ -163,25 +187,23 @@
         row.className='agenda-entry';
         row.dataset.status=entry.status;
         const when=document.createElement('strong');
-        when.textContent=entry.date.split('-').reverse().join('/')+' · '+entry.time;
+        const schedule=schedules[entry.recurrence];
+        const dateLabel=schedule
+          ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
+          :entry.date.split('-').reverse().join('/');
+        when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
         const description=document.createElement('p');
         description.textContent=entry.description;
         const status=document.createElement('span');
         status.textContent=entry.status;
         const actions=document.createElement('div');
         actions.className='agenda-entry-actions';
-        const buttons=['Editar','Realizado','Arquivar'].map(label=>{
-          const button=document.createElement('button');
-          button.type='button';
-          button.className='button';
-          button.textContent=label;
-          return button;
-        });
-        const [change,complete,archive]=buttons;
+        const change=entryButton('Editar',()=>openEdit(entry));
+        const archive=entryButton('Arquivar',()=>updateStatus(entry,'Arquivado',buttons));
+        const buttons=schedule?[change,archive]:[
+          change,entryButton('Realizado',()=>updateStatus(entry,'Realizado',buttons)),archive
+        ];
         change.setAttribute('aria-haspopup','dialog');
-        change.addEventListener('click',()=>openEdit(entry));
-        complete.addEventListener('click',()=>updateStatus(entry,'Realizado',buttons));
-        archive.addEventListener('click',()=>updateStatus(entry,'Arquivado',buttons));
         if(statusChanges.has(entry.id)){
           statusChanges.set(entry.id,buttons);
           for(const button of buttons)button.disabled=true;
@@ -195,6 +217,15 @@
       previous.disabled=offset===0;
       next.disabled=!hasMore;
       find('#agenda-page').textContent='Página '+(offset/pageSize+1);
+    }
+
+    function entryButton(label,onClick){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='button';
+      button.textContent=label;
+      button.addEventListener('click',onClick);
+      return button;
     }
 
     async function load(targetOffset=offset,notice=''){
@@ -258,6 +289,29 @@
       }
     }
 
+    function updateRecurrenceValue(value=''){
+      const schedule=schedules[recurrence.value];
+      find('#agenda-recurrence-value-field').hidden=!schedule;
+      recurrenceValue.disabled=!schedule;
+      if(!schedule)return;
+      find('#agenda-recurrence-value-label').textContent=schedule.field;
+      recurrenceValue.replaceChildren(new Option('Selecione',''),...schedule.values.map((label,index)=>new Option(label,index+1)));
+      recurrenceValue.value=value;
+    }
+
+    function showRecurrence(value=''){
+      const enabled=recurring.checked;
+      const fields=find('#agenda-recurrence-fields');
+      fields.hidden=fields.disabled=!enabled;
+      find('#agenda-date-field').hidden=date.disabled=enabled;
+      time.required=!enabled;
+      find('#agenda-time-label').textContent=enabled?'Hora de Brasília (opcional)':'Hora de Brasília';
+      completeOption.hidden=completeOption.disabled=enabled;
+      editStatus.options[0].textContent=enabled?'Recorrente':'Atrasado/Agendado conforme data e hora';
+      if(enabled&&editStatus.value==='Realizado')editStatus.value='automatic';
+      updateRecurrenceValue(value);
+    }
+
     function openEdit(item){
       editItem=item;
       createId=item?null:crypto.randomUUID();
@@ -265,10 +319,15 @@
       editFeedback.textContent='';
       find('#agenda-edit-title').textContent=item?'Editar compromisso':'Novo compromisso';
       find('#agenda-status-field').hidden=!item;
+      find('#agenda-recurrence-toggle').hidden=Boolean(item&&!item.recurrence);
+      recurring.disabled=Boolean(item);
+      recurring.checked=Boolean(item?.recurrence);
+      recurrence.value=item?.recurrence||'';
       if(item){
-        for(const key of ['date','time','description'])editForm.elements[key].value=item[key];
-        if(['Realizado','Arquivado'].includes(item.status))editForm.elements.status.value=item.status;
+        for(const key of ['date','time','description'])editForm.elements[key].value=item[key]??'';
+        if(['Realizado','Arquivado'].includes(item.status))editStatus.value=item.status;
       }
+      showRecurrence(item?.recurrenceValue??'');
       save.disabled=false;
       edit.showModal();
     }
@@ -292,6 +351,11 @@
     }
     find('[data-agenda-connect]').addEventListener('click',openConnection);
     newEntry.addEventListener('click',()=>openEdit(null));
+    recurring.addEventListener('change',()=>{
+      showRecurrence(recurrenceValue.value);
+      if(recurring.checked)recurrence.focus();
+    });
+    recurrence.addEventListener('change',()=>updateRecurrenceValue());
     sharingShortcut.addEventListener('click',openSharing);
     closeEdit.addEventListener('click',()=>edit.close());
     sharing.addEventListener('cancel',event=>{if(closeSharing.disabled)event.preventDefault();});
@@ -324,6 +388,8 @@
       editFeedback.textContent='Salvando…';
       try{
         const fields=Object.fromEntries(new FormData(editForm));
+        delete fields.recurring;
+        if(recurring.checked)fields.recurrenceValue=Number(fields.recurrenceValue);
         await api(editItem?'edit':'create',{...fields,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
         load(editItem?offset:0);

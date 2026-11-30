@@ -337,6 +337,9 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-pages{align-items:center;margin-top:12px}
 .agenda-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
 .agenda-datetime{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px;max-width:320px}
+.agenda-recurrence-toggle{display:flex;align-items:center;gap:7px;margin-bottom:14px}
+#agenda-recurrence-fields{border:1px solid var(--border);border-radius:8px;min-inline-size:0;margin:0 0 14px;padding:10px}
+#agenda-recurrence-fields .field{margin:0}
 .agenda-workspace .form-control{width:100%;color:#253d34;font-size:14px}
 .agenda-datetime input{min-width:0;padding-inline:8px}
 .agenda-workspace select,.agenda-workspace textarea{display:block;margin-top:7px}

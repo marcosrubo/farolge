@@ -556,6 +556,18 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...request,status:'Arquivado',revision:0})).status,400);
  assert.equal((await agenda({...request,status:'Realizado',description:'ignorar',date:'2000-01-01'})).status,200);
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'update-status',p_id:id,p_revision:2,p_status:'Realizado'});
+ assert.equal((await agenda({operation:'list',filter:'Recorrente'})).status,200);
+ assert.equal(calls.at(-1).p_filter,'Recorrente');
+ const recurring={operation:'create',expectedEmail:email,id,description:'Conta',recurrence:'mensal',recurrenceValue:31};
+ assert.equal((await agenda(recurring)).status,200);
+ assert.equal(calls.at(-1).p_recurrence,'mensal');
+ assert.equal(calls.at(-1).p_recurrence_value,31);
+ assert.equal(calls.at(-1).p_time,null);
+ for(const fields of [{recurrence:'semanal',recurrenceValue:8},{recurrence:'anual',recurrenceValue:13},
+  {recurrenceValue:0},{recurrenceValue:'31'},{date:'2026-12-01'},{time:'24:00'}]){
+  assert.equal((await agenda({...recurring,...fields})).json().error,'invalid_agenda_recurrence');
+ }
+ assert.equal((await agenda({...recurring,operation:'edit',revision:2,status:'Realizado'})).status,400);
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{

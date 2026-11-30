@@ -21,16 +21,37 @@ create table if not exists public."CompromissosAgendaPessoal" (
 create index if not exists agenda_compromissos_grupo_data
   on public."CompromissosAgendaPessoal" ("Grupo", "Data", "Hora", id);
 
+alter table public."CompromissosAgendaPessoal"
+  add column if not exists recorrencia text,
+  add column if not exists recorrencia_valor integer,
+  alter column "Data" drop not null,
+  alter column "Hora" drop not null;
+
+alter table public."CompromissosAgendaPessoal"
+  drop constraint if exists agenda_recorrencia_valida,
+  add constraint agenda_recorrencia_valida check (
+    (recorrencia is null and recorrencia_valor is null and "Data" is not null and "Hora" is not null)
+    or (recorrencia is not null and recorrencia_valor is not null and "Data" is null
+      and "Status" in ('Agendado', 'Arquivado')
+      and ((recorrencia = 'semanal' and recorrencia_valor between 1 and 7)
+        or (recorrencia = 'mensal' and recorrencia_valor between 1 and 31)
+        or (recorrencia = 'anual' and recorrencia_valor between 1 and 12)))
+  );
+
 alter table public."GruposAgendaPessoal" enable row level security;
 alter table public."CompromissosAgendaPessoal" enable row level security;
 revoke all on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" from public, anon, authenticated;
 grant select, insert, update on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" to service_role;
 
+-- Remove a assinatura anterior para manter uma só função no PostgREST.
+drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer);
+
 create or replace function public.farol_personal_agenda(
   p_email text, p_operation text, p_member text default null,
   p_filter text default 'Todos', p_offset integer default 0,
   p_id uuid default null, p_date date default null, p_time time default null,
-  p_description text default null, p_status text default null, p_revision integer default null
+  p_description text default null, p_status text default null, p_revision integer default null,
+  p_recurrence text default null, p_recurrence_value integer default null
 )
 returns jsonb
 language plpgsql
@@ -82,7 +103,7 @@ begin
     update public."CompromissosAgendaPessoal"
       set "Status" = p_status, revisao = revisao + 1
       where id = p_id and "Grupo" = v_group and revisao = p_revision
-        and p_status in ('Realizado', 'Arquivado');
+        and (p_status = 'Arquivado' or (p_status = 'Realizado' and recorrencia is null));
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
     return jsonb_build_object('saved', true);
   end if;
@@ -92,12 +113,13 @@ begin
   if p_operation in ('create', 'edit') then
     v_status := case
       when p_operation = 'edit' and p_status in ('Realizado', 'Arquivado') then p_status
+      when p_recurrence is not null then 'Agendado'
       when p_date + p_time < v_now then 'Atrasado'
       else 'Agendado'
     end;
     if p_operation = 'create' then
-      insert into public."CompromissosAgendaPessoal" (id, "Grupo", "Data", "Hora", "Descrição", "Status")
-        values (p_id, v_group, p_date, p_time, p_description, v_status)
+      insert into public."CompromissosAgendaPessoal" (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor)
+        values (p_id, v_group, p_date, p_time, p_description, v_status, p_recurrence, p_recurrence_value)
         on conflict (id) do nothing;
       if not exists (select 1 from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group) then
         return jsonb_build_object('error', 'agenda_conflict');
@@ -105,8 +127,10 @@ begin
     else
       update public."CompromissosAgendaPessoal"
         set "Data" = p_date, "Hora" = p_time, "Descrição" = p_description, "Status" = v_status,
-          revisao = revisao + 1
-        where id = p_id and "Grupo" = v_group and revisao = p_revision;
+          recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, revisao = revisao + 1
+        where id = p_id and "Grupo" = v_group and revisao = p_revision
+          and (recorrencia is null) = (p_recurrence is null)
+          and (recorrencia is null or v_status <> 'Realizado');
       if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
     end if;
     return jsonb_build_object('saved', true);
@@ -114,18 +138,22 @@ begin
 
   if p_operation = 'list' then
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', data, 'time', to_char(hora, 'HH24:MI'),
-      'description', descricao, 'status', status, 'revision', revisao) order by data, hora, id), '[]'::jsonb)
+      'description', descricao, 'status', status, 'revision', revisao,
+      'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor)
+      order by ordem_recorrencia, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
       select * from (
-        select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao,
+        select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
+          case recorrencia when 'semanal' then 1 when 'mensal' then 2 when 'anual' then 3 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
+            when recorrencia is not null then 'Recorrente'
             when "Data" + "Hora" < v_now then 'Atrasado' else 'Agendado' end as status
         from public."CompromissosAgendaPessoal" where "Grupo" = v_group
       ) compromissos
       where p_filter = 'Todos' or status = p_filter
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
-      order by data, hora, id limit 51 offset p_offset
+      order by ordem_recorrencia, recorrencia_valor, data, hora, id limit 51 offset p_offset
     ) pagina;
     return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50);
   end if;
@@ -134,9 +162,9 @@ begin
 end;
 $$;
 
-revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer)
+revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer)
   from public, anon, authenticated;
-grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer)
+grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer)
   to service_role;
 
 commit;
