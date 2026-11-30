@@ -68,7 +68,7 @@ test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferênc
  first.window.listeners.hashchange();
  assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
 });
-test('Sair guarda a Agenda Pessoal antes de pedir fechamento e permite reabrir',()=>{
+test('Sair guarda a Agenda Pessoal e pede fechamento sem exibir tela intermediária',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
  const desktop={localStorage,matchMedia:()=>({matches:false})};
@@ -80,18 +80,18 @@ test('Sair guarda a Agenda Pessoal antes de pedir fechamento e permite reabrir',
  h.get('#agenda-exit').listeners.click();
  assert.equal(closeCalls,1);
  assert.equal(h.get('html').attributes['data-agenda-exited'],'true');
- assert.equal(h.get('#agenda-exit-screen').hidden,false);
+ assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/agenda-exit-screen|agenda-resume/);
  assert.equal(h.get('#main').innerHTML,'');
  assert.equal(h.context.location.hash,'#agenda-pessoal');
  const reopened=ui(undefined,'',desktop,'');
  assert.equal(reopened.context.location.hash,'#agenda-pessoal');
- assert.equal(reopened.get('#agenda-exit-screen').hidden,true);
+ assert.equal(reopened.get('html').attributes['data-agenda-exited'],'false');
  h.context.document.hidden=true;
  h.context.document.listeners.visibilitychange();
- assert.equal(h.get('#agenda-exit-screen').hidden,false);
+ assert.equal(h.get('html').attributes['data-agenda-exited'],'true');
  h.context.document.hidden=false;
  h.context.document.listeners.visibilitychange();
- assert.equal(h.get('#agenda-exit-screen').hidden,true);
+ assert.equal(h.get('html').attributes['data-agenda-exited'],'false');
  assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
  assert.ok(h.requests.every(({url})=>url.endsWith('/status')));
 });
@@ -119,7 +119,7 @@ test('retomar a janela de saída restaura a agenda se o ícone reaplica seu ende
  h.context.location.hash='#pessoais';
  h.window.listeners.hashchange();
  assert.equal(h.context.location.hash,'#agenda-pessoal');
- assert.equal(h.get('#agenda-exit-screen').hidden,true);
+ assert.equal(h.get('html').attributes['data-agenda-exited'],'false');
  assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
 });
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
