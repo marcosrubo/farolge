@@ -409,7 +409,10 @@ function setupEmailConnections(){
   }
   window.FarolRefreshConnections=refresh;
   window.addEventListener('farol-connections-refresh',refresh);
-  window.addEventListener('focus',refresh);
+  window.addEventListener('focus',()=>{
+    if(agendaExited&&!document.hidden)resumeAgenda();
+    else refresh();
+  });
   window.addEventListener('online',refresh);
   window.addEventListener('pageshow',event=>{
     if(!event.persisted)return;
@@ -419,7 +422,19 @@ function setupEmailConnections(){
   refresh();
 }
 
+function agendaInstalled(){
+  return window.navigator?.standalone===true
+    || window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches===true;
+}
+
+function restoreAgendaRoute(){
+  if(location.hash===agendaHash)return;
+  agendaReturnHash=location.hash;
+  window.history.replaceState(window.history.state,'',location.pathname+location.search+agendaHash);
+}
+
 function rememberAgendaRoute({restore=false,exit=false}={}){
+  const installed=agendaInstalled();
   const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
   try {
     const storage=window.localStorage;
@@ -428,11 +443,14 @@ function rememberAgendaRoute({restore=false,exit=false}={}){
       return;
     }
     const saved=storage.getItem(agendaRouteKey);
-    if(restore&&!location.hash&&(saved==='sair'||mobile&&saved==='1')){
-      window.history.replaceState(window.history.state,'',location.pathname+location.search+agendaHash);
+    const fromConnection=new URLSearchParams(location.search).has('connection');
+    const reopenFromExit=saved==='sair'&&(!location.hash||mobile||installed);
+    const reopenLastScreen=saved==='1'&&(installed||mobile&&!location.hash);
+    if(restore&&!fromConnection&&(reopenFromExit||reopenLastScreen)){
+      restoreAgendaRoute();
     }
-    if(location.hash===agendaHash&&mobile)storage.setItem(agendaRouteKey,'1');
-    else if(mobile||saved==='sair')storage.removeItem(agendaRouteKey);
+    if(location.hash===agendaHash&&(mobile||installed))storage.setItem(agendaRouteKey,'1');
+    else if(mobile||installed||saved==='sair')storage.removeItem(agendaRouteKey);
   }catch{
     // A navegação continua disponível quando o navegador bloqueia o armazenamento.
   }
@@ -450,7 +468,10 @@ document.querySelector('#navigation').addEventListener('click',event=>{
   if(link.getAttribute?.('href')===location.hash)window.FarolRefreshConnections?.();
 });
 window.addEventListener('hashchange',event=>{
-  agendaExited=false;
+  if(agendaExited){
+    resumeAgenda();
+    return;
+  }
   rememberAgendaRoute();
   if(location.hash==='#arquivo-morto'&&event?.oldURL){
     const previous=new URL(event.oldURL).hash;
@@ -480,6 +501,7 @@ document.querySelector('#agenda-exit').addEventListener('click',()=>{
 });
 function resumeAgenda(){
   agendaExited=false;
+  restoreAgendaRoute();
   rememberAgendaRoute();
   render();
   document.querySelector('#main').focus({preventScroll:true});

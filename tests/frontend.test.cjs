@@ -51,7 +51,7 @@ test('bônus abre a Agenda Pessoal fora do menu escolar e oferece conexão de id
 test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferência',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
- const mobile={localStorage,matchMedia:()=>({matches:true})};
+ const mobile={localStorage,matchMedia:query=>({matches:query.includes('max-width')})};
  const first=ui(undefined,'',mobile,'');
  first.get('#agenda-bonus').listeners.click();
  first.window.listeners.hashchange();
@@ -94,6 +94,33 @@ test('Sair guarda a Agenda Pessoal antes de pedir fechamento e permite reabrir',
  assert.equal(h.get('#agenda-exit-screen').hidden,true);
  assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
  assert.ok(h.requests.every(({url})=>url.endsWith('/status')));
+});
+test('o ícone do celular retoma a agenda mesmo quando aponta para outro módulo',()=>{
+ const data=new Map();
+ const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const phone={localStorage,matchMedia:query=>({matches:query.includes('max-width')}),close(){}};
+ const initial=ui(undefined,'',phone,'#agenda-pessoal');
+ initial.get('#agenda-exit').listeners.click();
+ const shortcut=ui(undefined,'',phone,'#pessoais');
+ assert.equal(shortcut.context.location.hash,'#agenda-pessoal');
+ shortcut.get('#agenda-return').listeners.click();
+ shortcut.window.listeners.hashchange();
+ assert.equal(shortcut.context.location.hash,'#pessoais');
+ assert.equal(data.size,0);
+
+ const installed={...phone,navigator:{standalone:true}};
+ ui(undefined,'',installed,'#agenda-pessoal');
+ assert.equal(ui(undefined,'',installed,'#radar').context.location.hash,'#agenda-pessoal');
+ assert.equal(ui(undefined,'?connection=connected',installed,'#radar').context.location.hash,'#radar');
+});
+test('retomar a janela de saída restaura a agenda se o ícone reaplica seu endereço',()=>{
+ const h=ui(undefined,'',{close(){}},'#agenda-pessoal');
+ h.get('#agenda-exit').listeners.click();
+ h.context.location.hash='#pessoais';
+ h.window.listeners.hashchange();
+ assert.equal(h.context.location.hash,'#agenda-pessoal');
+ assert.equal(h.get('#agenda-exit-screen').hidden,true);
+ assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
 });
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null}});await settle();
