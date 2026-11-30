@@ -8,10 +8,13 @@
     anual:{label:'Anual',field:'Mês',values:['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']}
   };
   const pageSize=50;
+  const groupOwner='group',groupLabel='Todos do grupo',unknownOwner='Responsável não informado';
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
     invalid_agenda_recurrence:'Confira a frequência e o dia ou mês do compromisso recorrente.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
+    invalid_agenda_owner:'Escolha um responsável do grupo.',
+    agenda_owner_outside_group:'O responsável selecionado precisa fazer parte deste grupo.',
     agenda_member_group:'Este e-mail já tem compromissos ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
@@ -35,12 +38,18 @@
 
   function mount(root,openConnection,sharingShortcut){
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
+    let groupMembers=[];
     const pendingChanges=new Map();
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
         <button class="button" type="button" data-agenda-new aria-haspopup="dialog" hidden>Novo compromisso</button>
       </div>
+      <label id="agenda-owner-filter-field" class="field" hidden>Ver compromissos de
+        <select id="agenda-owner-filter" class="form-control">
+          <option value="${groupOwner}">${groupLabel}</option>
+        </select>
+      </label>
       <div id="agenda-access" hidden>
         <button class="button primary" type="button" data-agenda-connect>Conectar conta Pessoal</button>
       </div>
@@ -82,6 +91,9 @@
       <dialog id="agenda-edit" aria-labelledby="agenda-edit-title">
         <h2 id="agenda-edit-title"></h2>
         <form id="agenda-edit-form">
+          <label class="field">Responsável
+            <select class="form-control" name="owner"></select>
+          </label>
           <div class="agenda-datetime">
             <label class="field" id="agenda-date-field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
             <label class="field">Hora de Brasília (opcional) <input class="form-control" type="time" name="time"></label>
@@ -119,6 +131,7 @@
       </dialog>`;
 
     const find=selector=>root.querySelector(selector);
+    const ownerFilter=find('#agenda-owner-filter'),ownerFilterField=find('#agenda-owner-filter-field');
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
     const pages=find('.agenda-pages'),previous=find('[data-agenda-previous]'),next=find('[data-agenda-next]');
@@ -128,7 +141,7 @@
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
-    const {date,recurring,recurrence,recurrenceValue,status:editStatus}=editForm.elements;
+    const {date,recurring,recurrence,recurrenceValue,status:editStatus,owner:editOwner}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
@@ -170,12 +183,13 @@
       controller=new AbortController();
       email=null;
       offset=0;
+      updateGroupMembers([]);
       list.replaceChildren();
       members.replaceChildren();
       editForm.reset();
       memberForm.reset();
       find('input[name="agenda-filter"]').checked=true;
-      sharingShortcut.hidden=newEntry.hidden=content.hidden=true;
+      sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilterField.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
@@ -195,6 +209,12 @@
         when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
         const description=document.createElement('p');
         description.textContent=entry.description;
+        const owner=document.createElement('small');
+        owner.className='agenda-entry-owner';
+        owner.textContent=entry.joint?groupLabel:entry.owner||unknownOwner;
+        const summary=document.createElement('div');
+        summary.className='agenda-entry-summary';
+        summary.append(description,owner);
         const status=document.createElement('span');
         status.textContent=entry.status;
         const actions=document.createElement('div');
@@ -214,7 +234,7 @@
           for(const button of buttons)button.disabled=true;
         }
         actions.append(...buttons);
-        row.append(when,description,status,actions);
+        row.append(when,summary,status,actions);
         list.append(row);
       }
       find('#agenda-empty').hidden=entries.length>0;
@@ -236,10 +256,11 @@
     async function load(targetOffset=offset,notice=''){
       const version=++listVersion;
       const filter=find('input[name="agenda-filter"]:checked').value;
+      const owner=ownerFilter.value;
       feedback.textContent='Carregando compromissos…';
       previous.disabled=next.disabled=true;
       try{
-        const result=await api('list',{filter,offset:targetOffset});
+        const result=await api('list',{filter,offset:targetOffset,owner});
         if(version!==listVersion)return;
         if(email&&email!==result.email){
           reset(result.email);
@@ -251,9 +272,10 @@
         }
         email=result.email;
         knownEmail=email;
+        updateGroupMembers(result.members);
         offset=targetOffset;
         access.hidden=true;
-        sharingShortcut.hidden=newEntry.hidden=content.hidden=false;
+        sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilterField.hidden=false;
         renderEntries(result.entries,result.hasMore);
         feedback.textContent=notice;
       }catch(error){
@@ -287,7 +309,19 @@
       if(notice&&session===generation)load(offset,notice);
     }
 
+    function fillOwners(select,value){
+      select.replaceChildren(new Option(groupLabel,groupOwner),...groupMembers.map(address=>new Option(address,address)));
+      if(value==='')select.add(new Option(unknownOwner,''));
+      select.value=value;
+    }
+
+    function updateGroupMembers(addresses){
+      groupMembers=addresses;
+      fillOwners(ownerFilter,groupMembers.includes(ownerFilter.value)?ownerFilter.value:groupOwner);
+    }
+
     function renderMembers(addresses){
+      updateGroupMembers(addresses);
       members.replaceChildren();
       for(const address of addresses){
         const item=document.createElement('li');
@@ -321,6 +355,9 @@
       editItem=item;
       createId=item?null:crypto.randomUUID();
       editForm.reset();
+      const owner=item?(item.joint?groupOwner:item.owner||''):ownerFilter.value;
+      fillOwners(editOwner,owner);
+      editOwner.required=!item||Boolean(owner);
       editFeedback.textContent='';
       find('#agenda-edit-title').textContent=item?'Editar compromisso':'Novo compromisso';
       find('#agenda-status-field').hidden=!item;
@@ -394,6 +431,7 @@
       try{
         const fields=Object.fromEntries(new FormData(editForm));
         delete fields.recurring;
+        if(!fields.owner)delete fields.owner;
         if(recurring.checked)fields.recurrenceValue=Number(fields.recurrenceValue);
         await api(editItem?'edit':'create',{...fields,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
@@ -407,12 +445,14 @@
       }
     });
 
-    find('.agenda-filters').addEventListener('change',()=>{
+    function applyFilters(){
       list.replaceChildren();
       pages.hidden=find('#agenda-empty').hidden=true;
       offset=0;
       load();
-    });
+    }
+    find('.agenda-filters').addEventListener('change',applyFilters);
+    ownerFilter.addEventListener('change',applyFilters);
     previous.addEventListener('click',()=>load(offset-pageSize));
     next.addEventListener('click',()=>load(offset+pageSize));
     view={cancel,reset,removeSharingShortcut(){

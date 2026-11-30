@@ -7,6 +7,12 @@ const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\
 const uuidPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const fail=(message,status)=>Object.assign(new Error(message),{status});
 
+function ownerParams(owner){
+  if(owner===undefined)return {};
+  if(owner==='group'||(typeof owner==='string'&&owner.length<=254&&emailPattern.test(owner)))return {p_owner:owner};
+  throw fail('invalid_agenda_owner',400);
+}
+
 function agendaAccountAllowed(email,hostedDomain){
   return emailPattern.test(email)
     &&(email.endsWith('@gmail.com')||typeof hostedDomain==='string'&&Boolean(hostedDomain.trim()));
@@ -48,7 +54,7 @@ async function handleAgenda({body,store,email}){
     const {filter='Todos',offset=0}=body;
     if(!statuses.includes(filter)||!Number.isSafeInteger(offset)||offset<0||offset>2147483597)
       throw fail('invalid_agenda',400);
-    return {...await store.personalAgenda({...params,p_filter:filter,p_offset:offset}),email};
+    return {...await store.personalAgenda({...params,p_filter:filter,p_offset:offset,...ownerParams(body.owner)}),email};
   }
   if(operation==='members')return store.personalAgenda(params);
   if(operation==='add-member'){
@@ -81,7 +87,8 @@ async function handleAgenda({body,store,email}){
       ||dateTime.toISOString().slice(0,10)!==date||!validTime||recurrenceValue!==null)throw fail('invalid_agenda',400);
   }
   const schedule=recurring?{p_recurrence:recurrence,p_recurrence_value:recurrenceValue}:{p_date:date};
-  return store.personalAgenda({...params,...schedule,p_id:id,p_time:time||null,p_status:status,p_revision:revision},description);
+  return store.personalAgenda({...params,...schedule,p_id:id,p_time:time||null,p_status:status,p_revision:revision,
+    ...ownerParams(body.owner)},description);
 }
 
 module.exports={agendaAccountAllowed,makeAgendaStore,handleAgenda};
