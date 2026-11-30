@@ -68,29 +68,24 @@ test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferênc
  first.window.listeners.hashchange();
  assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
 });
-test('Sair mostra o aviso antes de OK solicitar o fechamento',()=>{
+test('Sair mostra apenas a mensagem e guarda a reabertura da agenda',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
  const desktop={localStorage,matchMedia:()=>({matches:false})};
- let closeCalls=0;
- const h=ui(undefined,'',{...desktop,close(){
-  assert.deepEqual([...data.values()],['sair']);
-  closeCalls++;
- }},'#agenda-pessoal');
+ const h=ui(undefined,'',desktop,'#agenda-pessoal');
  h.get('#agenda-exit').listeners.click();
- assert.equal(closeCalls,0);
+ assert.deepEqual([...data.values()],['sair']);
  assert.equal(h.get('html').attributes['data-agenda-exited'],'true');
- assert.match(fs.readFileSync('index.html','utf8'),/Você está saindo do aplicativo!/);
+ const notice=fs.readFileSync('index.html','utf8').match(/<section id="agenda-exit-notice"[^>]*>([\s\S]*?)<\/section>/)[1];
+ assert.match(notice,/Você saiu do aplicativo!/);
+ assert.match(notice,/Pode fechar essa tela\./);
+ assert.doesNotMatch(notice,/<button\b/);
  assert.equal(h.get('#agenda-exit-notice').hidden,false);
  assert.equal(h.get('#main').innerHTML,'');
  assert.equal(h.context.location.hash,'#agenda-pessoal');
  h.window.listeners.focus();
  h.context.document.hidden=false;
  h.context.document.listeners.visibilitychange();
- assert.equal(h.get('#agenda-exit-notice').hidden,false);
- assert.equal(closeCalls,0);
- h.get('#agenda-exit-ok').listeners.click();
- assert.equal(closeCalls,1);
  assert.equal(h.get('#agenda-exit-notice').hidden,false);
  const reopened=ui(undefined,'',desktop,'');
  assert.equal(reopened.context.location.hash,'#agenda-pessoal');
@@ -108,7 +103,7 @@ test('Sair mostra o aviso antes de OK solicitar o fechamento',()=>{
 test('o ícone do celular retoma a agenda mesmo quando aponta para outro módulo',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
- const phone={localStorage,matchMedia:query=>({matches:query.includes('max-width')}),close(){}};
+ const phone={localStorage,matchMedia:query=>({matches:query.includes('max-width')})};
  const initial=ui(undefined,'',phone,'#agenda-pessoal');
  initial.get('#agenda-exit').listeners.click();
  const shortcut=ui(undefined,'',phone,'#pessoais');
@@ -124,7 +119,7 @@ test('o ícone do celular retoma a agenda mesmo quando aponta para outro módulo
  assert.equal(ui(undefined,'?connection=connected',installed,'#radar').context.location.hash,'#radar');
 });
 test('retomar a janela de saída restaura a agenda se o ícone reaplica seu endereço',()=>{
- const h=ui(undefined,'',{close(){}},'#agenda-pessoal');
+ const h=ui(undefined,'',{},'#agenda-pessoal');
  h.get('#agenda-exit').listeners.click();
  h.context.location.hash='#pessoais';
  h.window.listeners.hashchange();

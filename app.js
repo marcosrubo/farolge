@@ -495,7 +495,7 @@ document.querySelector('#agenda-exit').addEventListener('click',()=>{
   agendaExited=true;
   agendaExitBackgrounded=false;
   render();
-  document.querySelector('#agenda-exit-ok').focus();
+  document.querySelector('#agenda-exit-notice').focus({preventScroll:true});
 });
 function resumeAgenda(){
   agendaExited=false;
@@ -506,7 +506,6 @@ function resumeAgenda(){
   document.querySelector('#main').focus({preventScroll:true});
   window.FarolRefreshConnections?.();
 }
-document.querySelector('#agenda-exit-ok').addEventListener('click',()=>window.close());
 document.addEventListener('visibilitychange',()=>{
   if(!agendaExited)return;
   if(document.hidden)agendaExitBackgrounded=true;

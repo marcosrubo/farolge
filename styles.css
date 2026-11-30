@@ -310,8 +310,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 [data-agenda-exited="true"] .workspace,
 [data-agenda-exited="true"] .skip-link{display:none}
 #agenda-exit-notice{display:grid;place-content:center;justify-items:center;gap:16px;min-height:100vh;min-height:100dvh;padding:24px;text-align:center;color:var(--green)}
-#agenda-exit-notice h1{margin:0}
-#agenda-exit-ok{min-width:64px;min-height:44px}
+#agenda-exit-notice h1,#agenda-exit-notice p{margin:0}
 .agenda-shortcuts .button{border-color:#91ab98;line-height:1.35}
 #agenda-bonus[aria-pressed="true"]{background:#dce8c9;color:#264838}
 .agenda-workspace{max-width:960px;padding-bottom:24px}
