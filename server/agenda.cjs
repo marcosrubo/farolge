@@ -24,6 +24,11 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
       const result=await response.json().catch(()=>null);
       if(!response.ok){
         if(['42P01','42883','PGRST202'].includes(result?.code))throw fail('agenda_setup_required',503);
+        if(['create','edit'].includes(params.p_operation)&&params.p_time===null&&!params.p_recurrence){
+          const message=result?.message;
+          if(typeof message==='string'&&((result.code==='23514'&&message.includes('"agenda_recorrencia_valida"'))
+            ||(result.code==='23502'&&message.includes('"Hora"'))))throw fail('agenda_optional_time_setup_required',503);
+        }
         throw fail('agenda_unavailable',503);
       }
       if(result?.error)throw fail(result.error,409);
@@ -52,10 +57,11 @@ async function handleAgenda({body,store,email}){
       throw fail('invalid_agenda_email',400);
     return store.personalAgenda({...params,p_member:member});
   }
-  if(!['create','edit','update-status'].includes(operation))throw fail('invalid_agenda',400);
+  if(!['create','edit','update-status','delete'].includes(operation))throw fail('invalid_agenda',400);
   const {id,date,time,status='automatic',revision,recurrence=null,recurrenceValue=null}=body;
   if(typeof id!=='string'||!uuidPattern.test(id)
     ||(operation!=='create'&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
+  if(operation==='delete')return store.personalAgenda({...params,p_id:id,p_revision:revision});
   if(operation==='update-status'){
     if(!manualStatuses.includes(status))throw fail('invalid_agenda',400);
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});

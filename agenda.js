@@ -15,6 +15,7 @@
     agenda_member_group:'Este e-mail já tem compromissos ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
+    agenda_optional_time_setup_required:'O banco ainda exige horário. A administração do FAROL precisa aplicar o SQL atualizado da Agenda Pessoal.',
     not_configured:'A conexão Google ainda precisa ser configurada.',
     temporary_active:'Encerre a Conexão temporária e conecte sua conta Google na Pessoal.'
   };
@@ -34,7 +35,7 @@
 
   function mount(root,openConnection,sharingShortcut){
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
-    const statusChanges=new Map();
+    const pendingChanges=new Map();
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
@@ -159,7 +160,7 @@
     function cancel(){
       generation++;
       controller.abort();
-      statusChanges.clear();
+      pendingChanges.clear();
       if(sharing.open)sharing.close();
       if(edit.open)edit.close();
     }
@@ -199,13 +200,17 @@
         const actions=document.createElement('div');
         actions.className='agenda-entry-actions';
         const change=entryButton('Editar',()=>openEdit(entry));
-        const archive=entryButton('Arquivar',()=>updateStatus(entry,'Arquivado',buttons));
-        const buttons=schedule?[change,archive]:[
-          change,entryButton('Realizado',()=>updateStatus(entry,'Realizado',buttons)),archive
+        const archived=entry.status==='Arquivado';
+        const lastAction=archived
+          ?entryButton('EXCLUIR',()=>changeEntry(entry,buttons,'delete'))
+          :entryButton('Arquivar',()=>changeEntry(entry,buttons,'update-status','Arquivado'));
+        if(archived)lastAction.classList.add('agenda-delete');
+        const buttons=schedule?[change,lastAction]:[
+          change,entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')),lastAction
         ];
         change.setAttribute('aria-haspopup','dialog');
-        if(statusChanges.has(entry.id)){
-          statusChanges.set(entry.id,buttons);
+        if(pendingChanges.has(entry.id)){
+          pendingChanges.set(entry.id,buttons);
           for(const button of buttons)button.disabled=true;
         }
         actions.append(...buttons);
@@ -257,24 +262,26 @@
       }
     }
 
-    async function updateStatus(entry,status,buttons){
-      if(statusChanges.has(entry.id)||entry.status===status)return;
+    async function changeEntry(entry,buttons,operation,status){
+      if(pendingChanges.has(entry.id)||entry.status===status)return;
+      const deleting=operation==='delete';
+      if(deleting&&(entry.status!=='Arquivado'||!window.confirm('Excluir definitivamente este compromisso?')))return;
       const session=generation;
-      statusChanges.set(entry.id,buttons);
+      pendingChanges.set(entry.id,buttons);
       for(const button of buttons)button.disabled=true;
-      feedback.textContent='Alterando status…';
+      feedback.textContent=deleting?'Excluindo compromisso…':'Alterando status…';
       let notice='';
       try {
-        await api('update-status',{id:entry.id,revision:entry.revision,status});
-        notice=status==='Realizado'?'Compromisso marcado como realizado.':'Compromisso arquivado.';
+        await api(operation,{id:entry.id,revision:entry.revision,status});
+        notice=deleting?'Compromisso excluído.':status==='Realizado'?'Compromisso marcado como realizado.':'Compromisso arquivado.';
       }catch(error){
         if(error.name==='AbortError')return;
         if(error.message==='agenda_conflict')notice='O compromisso já mudou. Confira o status atual.';
         else feedback.textContent=errorMessage(error);
       }finally{
         if(session===generation){
-          for(const button of statusChanges.get(entry.id))button.disabled=false;
-          statusChanges.delete(entry.id);
+          for(const button of pendingChanges.get(entry.id))button.disabled=false;
+          pendingChanges.delete(entry.id);
         }
       }
       if(notice&&session===generation)load(offset,notice);

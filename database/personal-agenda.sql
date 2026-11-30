@@ -42,6 +42,7 @@ alter table public."GruposAgendaPessoal" enable row level security;
 alter table public."CompromissosAgendaPessoal" enable row level security;
 revoke all on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" from public, anon, authenticated;
 grant select, insert, update on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" to service_role;
+grant delete on public."CompromissosAgendaPessoal" to service_role;
 
 -- Remove a assinatura anterior para manter uma só função no PostgREST.
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer);
@@ -97,6 +98,13 @@ begin
     return jsonb_build_object('members', (
       select jsonb_agg(email order by email) from public."GruposAgendaPessoal" where grupo = v_group
     ));
+  end if;
+
+  if p_operation = 'delete' then
+    delete from public."CompromissosAgendaPessoal"
+      where id = p_id and "Grupo" = v_group and revisao = p_revision and "Status" = 'Arquivado';
+    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    return jsonb_build_object('deleted', true);
   end if;
 
   if p_operation = 'update-status' then

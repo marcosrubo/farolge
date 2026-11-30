@@ -574,6 +574,11 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...dated,operation:'edit',revision:2,time:''})).status,200);
  assert.equal(calls.at(-1).p_time,null);
  assert.equal((await agenda({...dated,time:'25:00'})).status,400);
+ const removal={operation:'delete',expectedEmail:email,id,revision:2};
+ assert.equal((await agenda({...removal,expectedEmail:GENERAL_EMAIL})).status,409);
+ assert.equal((await agenda({...removal,revision:0})).status,400);
+ assert.equal((await agenda({...removal,status:'Arquivado',grupo:'outro'})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'delete',p_id:id,p_revision:2});
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{
@@ -586,6 +591,22 @@ test('conexão da agenda com e-mail institucional requer uma identidade Workspac
  const login=await h.callback(await h.start('personal','',flow));
  assert.match(login.headers.location,/agenda_connected/);
  assert.ok(sessionCookie(login));
+});
+
+test('agenda diferencia a exigência antiga de hora de outras falhas de gravação',async()=>{
+ const params={p_operation:'create',p_time:null,p_id:crypto.randomUUID()};
+ let response;
+ const store=makeStore(configuration(env),async()=>({ok:false,json:async()=>response}));
+ for(const [code,message] of [
+  ['23514','new row for relation "CompromissosAgendaPessoal" violates check constraint "agenda_recorrencia_valida"'],
+  ['23502','null value in column "Hora" of relation "CompromissosAgendaPessoal" violates not-null constraint']
+ ]){
+  response={code,message};
+  await assert.rejects(store.personalAgenda(params),{message:'agenda_optional_time_setup_required',status:503});
+  await assert.rejects(store.personalAgenda({...params,p_time:'09:00'}),{message:'agenda_unavailable',status:503});
+ }
+ response={code:'23514',message:'violates check constraint "outro_campo"'};
+ await assert.rejects(store.personalAgenda(params),{message:'agenda_unavailable',status:503});
 });
 
 test('contas Workspace @escola conectam nas duas opções com autorização apenas da própria conta',async()=>{

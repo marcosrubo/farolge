@@ -331,6 +331,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-entry p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .agenda-entry-actions{display:flex;gap:6px;justify-content:flex-end}
 .agenda-entry-actions .button{padding-inline:10px}
+.agenda-entry-actions .agenda-delete{color:#a11720;font-weight:700}
 .agenda-entry[data-status="Atrasado"]{color:#a11720}
 .agenda-entry[data-status="Agendado"]{color:#000}
 .agenda-entry[data-status="Realizado"]{color:#595f5b}
