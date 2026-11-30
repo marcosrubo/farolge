@@ -568,6 +568,12 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
   assert.equal((await agenda({...recurring,...fields})).json().error,'invalid_agenda_recurrence');
  }
  assert.equal((await agenda({...recurring,operation:'edit',revision:2,status:'Realizado'})).status,400);
+ const dated={operation:'create',expectedEmail:email,id,description:'Compromisso',date:'2026-12-01'};
+ assert.equal((await agenda(dated)).status,200);
+ assert.equal(calls.at(-1).p_time,null);
+ assert.equal((await agenda({...dated,operation:'edit',revision:2,time:''})).status,200);
+ assert.equal(calls.at(-1).p_time,null);
+ assert.equal((await agenda({...dated,time:'25:00'})).status,400);
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{

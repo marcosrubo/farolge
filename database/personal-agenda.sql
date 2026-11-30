@@ -12,7 +12,7 @@ create table if not exists public."CompromissosAgendaPessoal" (
   id uuid primary key,
   "Grupo" uuid not null,
   "Data" date not null,
-  "Hora" time(0) not null,
+  "Hora" time(0),
   "Descrição" text not null,
   "Status" text not null check ("Status" in ('Atrasado', 'Agendado', 'Realizado', 'Arquivado')),
   revisao integer not null default 1
@@ -30,7 +30,7 @@ alter table public."CompromissosAgendaPessoal"
 alter table public."CompromissosAgendaPessoal"
   drop constraint if exists agenda_recorrencia_valida,
   add constraint agenda_recorrencia_valida check (
-    (recorrencia is null and recorrencia_valor is null and "Data" is not null and "Hora" is not null)
+    (recorrencia is null and recorrencia_valor is null and "Data" is not null)
     or (recorrencia is not null and recorrencia_valor is not null and "Data" is null
       and "Status" in ('Agendado', 'Arquivado')
       and ((recorrencia = 'semanal' and recorrencia_valor between 1 and 7)
@@ -114,7 +114,7 @@ begin
     v_status := case
       when p_operation = 'edit' and p_status in ('Realizado', 'Arquivado') then p_status
       when p_recurrence is not null then 'Agendado'
-      when p_date + p_time < v_now then 'Atrasado'
+      when p_date + coalesce(p_time, time '23:59') < v_now then 'Atrasado'
       else 'Agendado'
     end;
     if p_operation = 'create' then
@@ -148,7 +148,7 @@ begin
           case recorrencia when 'semanal' then 1 when 'mensal' then 2 when 'anual' then 3 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
             when recorrencia is not null then 'Recorrente'
-            when "Data" + "Hora" < v_now then 'Atrasado' else 'Agendado' end as status
+            when "Data" + coalesce("Hora", time '23:59') < v_now then 'Atrasado' else 'Agendado' end as status
         from public."CompromissosAgendaPessoal" where "Grupo" = v_group
       ) compromissos
       where p_filter = 'Todos' or status = p_filter

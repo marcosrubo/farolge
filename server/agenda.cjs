@@ -61,21 +61,21 @@ async function handleAgenda({body,store,email}){
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
   }
   const description=typeof body.description==='string'?body.description.trim():'';
-  const validTime=typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const validTime=time==null||time===''||(typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time));
   const recurring=recurrence!==null;
   if(!description||description.length>4000||description.includes('\0')
     ||(status!=='automatic'&&(operation==='create'||!manualStatuses.includes(status))))throw fail('invalid_agenda',400);
   if(recurring){
     if(typeof recurrence!=='string'||!Object.hasOwn(recurrenceLimits,recurrence)||!Number.isInteger(recurrenceValue)
       ||recurrenceValue<1||recurrenceValue>recurrenceLimits[recurrence]||date!=null||status==='Realizado'
-      ||(!validTime&&time!=null&&time!==''))throw fail('invalid_agenda_recurrence',400);
+      ||!validTime)throw fail('invalid_agenda_recurrence',400);
   }else{
     const dateTime=typeof date==='string'?new Date(date+'T00:00:00Z'):null;
     if(!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'||!Number.isFinite(dateTime.getTime())
       ||dateTime.toISOString().slice(0,10)!==date||!validTime||recurrenceValue!==null)throw fail('invalid_agenda',400);
   }
-  const schedule=recurring?{p_recurrence:recurrence,p_recurrence_value:recurrenceValue,p_time:time||null}:{p_date:date,p_time:time};
-  return store.personalAgenda({...params,...schedule,p_id:id,p_status:status,p_revision:revision},description);
+  const schedule=recurring?{p_recurrence:recurrence,p_recurrence_value:recurrenceValue}:{p_date:date};
+  return store.personalAgenda({...params,...schedule,p_id:id,p_time:time||null,p_status:status,p_revision:revision},description);
 }
 
 module.exports={agendaAccountAllowed,makeAgendaStore,handleAgenda};

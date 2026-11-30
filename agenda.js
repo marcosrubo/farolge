@@ -83,7 +83,7 @@
         <form id="agenda-edit-form">
           <div class="agenda-datetime">
             <label class="field" id="agenda-date-field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
-            <label class="field"><span id="agenda-time-label">Hora de Brasília</span> <input class="form-control" type="time" name="time" required></label>
+            <label class="field">Hora de Brasília (opcional) <input class="form-control" type="time" name="time"></label>
           </div>
           <label class="agenda-recurrence-toggle" id="agenda-recurrence-toggle">
             <input type="checkbox" name="recurring" aria-controls="agenda-recurrence-fields"> Recorrente
@@ -127,7 +127,7 @@
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
-    const {date,time,recurring,recurrence,recurrenceValue,status:editStatus}=editForm.elements;
+    const {date,recurring,recurrence,recurrenceValue,status:editStatus}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
@@ -304,8 +304,6 @@
       const fields=find('#agenda-recurrence-fields');
       fields.hidden=fields.disabled=!enabled;
       find('#agenda-date-field').hidden=date.disabled=enabled;
-      time.required=!enabled;
-      find('#agenda-time-label').textContent=enabled?'Hora de Brasília (opcional)':'Hora de Brasília';
       completeOption.hidden=completeOption.disabled=enabled;
       editStatus.options[0].textContent=enabled?'Recorrente':'Atrasado/Agendado conforme data e hora';
       if(enabled&&editStatus.value==='Realizado')editStatus.value='automatic';
