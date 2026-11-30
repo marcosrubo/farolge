@@ -26,6 +26,7 @@ window.FarolMenuModules=modules;
 let archiveReturnHash='';
 let agendaReturnHash='';
 let agendaExited=false;
+let agendaExitBackgrounded=false;
 const agendaHash='#agenda-pessoal';
 const agendaRouteKey='farol-reabrir-agenda';
 let allowedModules=new Set(['bi-seed']),temporaryUser=null,moduleUserKey=null,overviewSelected=false,activeSearchConsultOnly=false;
@@ -409,10 +410,7 @@ function setupEmailConnections(){
   }
   window.FarolRefreshConnections=refresh;
   window.addEventListener('farol-connections-refresh',refresh);
-  window.addEventListener('focus',()=>{
-    if(agendaExited&&!document.hidden)resumeAgenda();
-    else refresh();
-  });
+  window.addEventListener('focus',refresh);
   window.addEventListener('online',refresh);
   window.addEventListener('pageshow',event=>{
     if(!event.persisted)return;
@@ -494,23 +492,25 @@ function returnFromAgenda(){
 document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
 document.querySelector('#agenda-exit').addEventListener('click',()=>{
   rememberAgendaRoute({exit:true});
-  window.close();
-  if(window.closed)return;
   agendaExited=true;
+  agendaExitBackgrounded=false;
   render();
   document.querySelector('#agenda-exit-ok').focus();
 });
 function resumeAgenda(){
   agendaExited=false;
+  agendaExitBackgrounded=false;
   restoreAgendaRoute();
   rememberAgendaRoute();
   render();
   document.querySelector('#main').focus({preventScroll:true});
   window.FarolRefreshConnections?.();
 }
-document.querySelector('#agenda-exit-ok').addEventListener('click',resumeAgenda);
+document.querySelector('#agenda-exit-ok').addEventListener('click',()=>window.close());
 document.addEventListener('visibilitychange',()=>{
-  if(agendaExited&&!document.hidden)resumeAgenda();
+  if(!agendaExited)return;
+  if(document.hidden)agendaExitBackgrounded=true;
+  else if(agendaExitBackgrounded)resumeAgenda();
 });
 document.querySelector('#agenda-bonus').addEventListener('click',()=>{
   if(location.hash===agendaHash){

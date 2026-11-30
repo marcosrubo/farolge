@@ -68,7 +68,7 @@ test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferênc
  first.window.listeners.hashchange();
  assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
 });
-test('Sair guarda a Agenda Pessoal e exibe o aviso somente se a janela continuar aberta',()=>{
+test('Sair mostra o aviso antes de OK solicitar o fechamento',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
  const desktop={localStorage,matchMedia:()=>({matches:false})};
@@ -78,12 +78,20 @@ test('Sair guarda a Agenda Pessoal e exibe o aviso somente se a janela continuar
   closeCalls++;
  }},'#agenda-pessoal');
  h.get('#agenda-exit').listeners.click();
- assert.equal(closeCalls,1);
+ assert.equal(closeCalls,0);
  assert.equal(h.get('html').attributes['data-agenda-exited'],'true');
- assert.match(fs.readFileSync('index.html','utf8'),/Aplicativo ENCERRADO!/);
+ assert.match(fs.readFileSync('index.html','utf8'),/Você está saindo do aplicativo!/);
  assert.equal(h.get('#agenda-exit-notice').hidden,false);
  assert.equal(h.get('#main').innerHTML,'');
  assert.equal(h.context.location.hash,'#agenda-pessoal');
+ h.window.listeners.focus();
+ h.context.document.hidden=false;
+ h.context.document.listeners.visibilitychange();
+ assert.equal(h.get('#agenda-exit-notice').hidden,false);
+ assert.equal(closeCalls,0);
+ h.get('#agenda-exit-ok').listeners.click();
+ assert.equal(closeCalls,1);
+ assert.equal(h.get('#agenda-exit-notice').hidden,false);
  const reopened=ui(undefined,'',desktop,'');
  assert.equal(reopened.context.location.hash,'#agenda-pessoal');
  assert.equal(reopened.get('html').attributes['data-agenda-exited'],'false');
@@ -94,13 +102,7 @@ test('Sair guarda a Agenda Pessoal e exibe o aviso somente se a janela continuar
  h.context.document.listeners.visibilitychange();
  assert.equal(h.get('html').attributes['data-agenda-exited'],'false');
  assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
- h.get('#agenda-exit').listeners.click();
- h.get('#agenda-exit-ok').listeners.click();
  assert.equal(h.get('#agenda-exit-notice').hidden,true);
- assert.match(h.get('#main').innerHTML,/id="agenda-board"/);
- const closable=ui(undefined,'',{...desktop,close(){this.closed=true;}},'#agenda-pessoal');
- closable.get('#agenda-exit').listeners.click();
- assert.equal(closable.get('#agenda-exit-notice').hidden,true);
  assert.ok(h.requests.every(({url})=>url.endsWith('/status')));
 });
 test('o ícone do celular retoma a agenda mesmo quando aponta para outro módulo',()=>{
