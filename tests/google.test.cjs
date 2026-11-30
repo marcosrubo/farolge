@@ -549,6 +549,13 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({operation:'add-member',expectedEmail:GENERAL_EMAIL,member:email})).status,409);
  assert.equal((await agenda({operation:'list',p_email:GENERAL_EMAIL,grupo:'outro'})).json().email,email);
  assert.deepEqual(calls,[{p_email:email,p_operation:'list',p_filter:'Todos',p_offset:0}]);
+ assert.equal((await agenda({operation:'list',filter:'Atrasado/Agendado',offset:50})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'list',p_filter:'Atrasado/Agendado',p_offset:50});
+ const id=crypto.randomUUID(),request={operation:'update-status',expectedEmail:email,id,revision:2};
+ assert.equal((await agenda({...request,status:'Atrasado'})).status,400);
+ assert.equal((await agenda({...request,status:'Arquivado',revision:0})).status,400);
+ assert.equal((await agenda({...request,status:'Realizado',description:'ignorar',date:'2000-01-01'})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'update-status',p_id:id,p_revision:2,p_status:'Realizado'});
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{

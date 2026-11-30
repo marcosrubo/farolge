@@ -1,6 +1,7 @@
 'use strict';
 
-const statuses=['Todos','Atrasado','Agendado','Realizado','Arquivado'];
+const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Realizado','Arquivado'];
+const manualStatuses=['Realizado','Arquivado'];
 const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\.com)$/;
 const uuidPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const fail=(message,status)=>Object.assign(new Error(message),{status});
@@ -50,15 +51,20 @@ async function handleAgenda({body,store,email}){
       throw fail('invalid_agenda_email',400);
     return store.personalAgenda({...params,p_member:member});
   }
-  if(operation!=='create'&&operation!=='edit')throw fail('invalid_agenda',400);
+  if(!['create','edit','update-status'].includes(operation))throw fail('invalid_agenda',400);
   const {id,date,time,status='automatic',revision}=body;
+  if(typeof id!=='string'||!uuidPattern.test(id)
+    ||(operation!=='create'&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
+  if(operation==='update-status'){
+    if(!manualStatuses.includes(status))throw fail('invalid_agenda',400);
+    return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
+  }
   const description=typeof body.description==='string'?body.description.trim():'';
   const dateTime=typeof date==='string'?new Date(date+'T00:00:00Z'):null;
-  if(typeof id!=='string'||!uuidPattern.test(id)||!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'
+  if(!dateTime||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'0001-01-01'
     ||!Number.isFinite(dateTime.getTime())||dateTime.toISOString().slice(0,10)!==date
     ||typeof time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!description||description.length>4000||description.includes('\0')
-    ||(operation==='create'?status!=='automatic':!['automatic','Realizado','Arquivado'].includes(status)
-      ||!Number.isInteger(revision)||revision<1||revision>2147483647))throw fail('invalid_agenda',400);
+    ||(status!=='automatic'&&(operation==='create'||!manualStatuses.includes(status))))throw fail('invalid_agenda',400);
   return store.personalAgenda({...params,p_id:id,p_date:date,p_time:time,p_status:status,p_revision:revision},description);
 }
 

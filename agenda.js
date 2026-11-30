@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const filters=['Todos','Atrasado','Agendado','Realizado','Arquivado'];
+  const filters=['Todos','Atrasado/Agendado','Realizado','Arquivado'];
   const pageSize=50;
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
@@ -28,6 +28,7 @@
 
   function mount(root,openConnection,sharingShortcut){
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
+    const statusChanges=new Map();
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
@@ -134,6 +135,7 @@
     function cancel(){
       generation++;
       controller.abort();
+      statusChanges.clear();
       if(sharing.open)sharing.close();
       if(edit.open)edit.close();
     }
@@ -166,13 +168,26 @@
         description.textContent=entry.description;
         const status=document.createElement('span');
         status.textContent=entry.status;
-        const change=document.createElement('button');
-        change.type='button';
-        change.className='button';
-        change.textContent='Editar';
+        const actions=document.createElement('div');
+        actions.className='agenda-entry-actions';
+        const buttons=['Editar','Realizado','Arquivar'].map(label=>{
+          const button=document.createElement('button');
+          button.type='button';
+          button.className='button';
+          button.textContent=label;
+          return button;
+        });
+        const [change,complete,archive]=buttons;
         change.setAttribute('aria-haspopup','dialog');
         change.addEventListener('click',()=>openEdit(entry));
-        row.append(when,description,status,change);
+        complete.addEventListener('click',()=>updateStatus(entry,'Realizado',buttons));
+        archive.addEventListener('click',()=>updateStatus(entry,'Arquivado',buttons));
+        if(statusChanges.has(entry.id)){
+          statusChanges.set(entry.id,buttons);
+          for(const button of buttons)button.disabled=true;
+        }
+        actions.append(...buttons);
+        row.append(when,description,status,actions);
         list.append(row);
       }
       find('#agenda-empty').hidden=entries.length>0;
@@ -182,7 +197,7 @@
       find('#agenda-page').textContent='Página '+(offset/pageSize+1);
     }
 
-    async function load(targetOffset=offset){
+    async function load(targetOffset=offset,notice=''){
       const version=++listVersion;
       const filter=find('input[name="agenda-filter"]:checked').value;
       feedback.textContent='Carregando compromissos…';
@@ -195,7 +210,7 @@
           return;
         }
         if(targetOffset&&result.entries.length===0){
-          load(Math.max(0,targetOffset-pageSize));
+          load(Math.max(0,targetOffset-pageSize),notice);
           return;
         }
         email=result.email;
@@ -204,11 +219,34 @@
         access.hidden=true;
         sharingShortcut.hidden=newEntry.hidden=content.hidden=false;
         renderEntries(result.entries,result.hasMore);
-        feedback.textContent='';
+        feedback.textContent=notice;
       }catch(error){
         if(error.name==='AbortError'||version!==listVersion)return;
         feedback.textContent=errorMessage(error);
       }
+    }
+
+    async function updateStatus(entry,status,buttons){
+      if(statusChanges.has(entry.id)||entry.status===status)return;
+      const session=generation;
+      statusChanges.set(entry.id,buttons);
+      for(const button of buttons)button.disabled=true;
+      feedback.textContent='Alterando status…';
+      let notice='';
+      try {
+        await api('update-status',{id:entry.id,revision:entry.revision,status});
+        notice=status==='Realizado'?'Compromisso marcado como realizado.':'Compromisso arquivado.';
+      }catch(error){
+        if(error.name==='AbortError')return;
+        if(error.message==='agenda_conflict')notice='O compromisso já mudou. Confira o status atual.';
+        else feedback.textContent=errorMessage(error);
+      }finally{
+        if(session===generation){
+          for(const button of statusChanges.get(entry.id))button.disabled=false;
+          statusChanges.delete(entry.id);
+        }
+      }
+      if(notice&&session===generation)load(offset,notice);
     }
 
     function renderMembers(addresses){

@@ -4,7 +4,7 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const adminEmail='marcos.rubo@gmail.com';
 const adminModules=['inicio','radar','inspetores-monitores','bi-seed','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
-function ui(status={configured:false,connections:{general:null,personal:null}},search='',modules={}){
+function ui(status={configured:false,connections:{general:null,personal:null}},search='',modules={},hash='#radar'){
  const nodes=new Map();
  const make=()=>({hidden:false,textContent:'',innerHTML:'',disabled:false,classList:{toggle(){}},listeners:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},focus(){document.activeElement=this;},contains(node){return node===this;},addEventListener(name,fn){this.listeners[name]=fn;},showModal(){this.open=true;},close(){this.open=false;}});
  const get=selector=>{if(!nodes.has(selector))nodes.set(selector,make());return nodes.get(selector);};
@@ -12,10 +12,11 @@ function ui(status={configured:false,connections:{general:null,personal:null}},s
  const disconnect=['general','personal'].map(type=>Object.assign(get(`[data-disconnect-email="${type}"]`),{dataset:{disconnectEmail:type}}));
  const requests=[],timers=new Map();
  let nextTimer=0;
- const window={FAROL_CONFIG:{schoolName:'Escola',schoolInitials:'E'},listeners:{},addEventListener(name,fn){this.listeners[name]=fn;},location:{assign(url){window.destination=url;}},history:{replaceState(){}},scrollTo(){}};
+ const location={hash,search,pathname:'/'};
+ const window={FAROL_CONFIG:{schoolName:'Escola',schoolInitials:'E'},listeners:{},addEventListener(name,fn){this.listeners[name]=fn;},location:{assign(url){window.destination=url;}},history:{replaceState(state,title,path){location.hash=new URL(path,'https://farol.example').hash;}},scrollTo(){}};
  Object.assign(window,modules);
  const document={querySelector:get,querySelectorAll:s=>s==='[data-connect-email]'?connect:s==='[data-disconnect-email]'?disconnect:[]};
- const context=vm.createContext({window,document,location:{hash:'#radar',search,pathname:'/'},URL,URLSearchParams,setTimeout:(callback,delay)=>{timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout:id=>timers.delete(id),fetch:async(url,opts)=>{requests.push({url,opts});if(url.endsWith('/status')&&typeof status==='function')return status();return {ok:true,json:async()=>url.endsWith('/start')?{url:'https://accounts.google.com/o/oauth2/v2/auth?state=fake'}:url.endsWith('/access-denied')?{email:status.claimEmail}:status};}});
+ const context=vm.createContext({window,document,location,URL,URLSearchParams,setTimeout:(callback,delay)=>{timers.set(++nextTimer,{callback,delay});return nextTimer;},clearTimeout:id=>timers.delete(id),fetch:async(url,opts)=>{requests.push({url,opts});if(url.endsWith('/status')&&typeof status==='function')return status();return {ok:true,json:async()=>url.endsWith('/start')?{url:'https://accounts.google.com/o/oauth2/v2/auth?state=fake'}:url.endsWith('/access-denied')?{email:status.claimEmail}:status};}});
  vm.runInContext(fs.readFileSync('app.js','utf8'),context);
  return {get,connect,disconnect,requests,window,context,timers};
 }
@@ -46,6 +47,26 @@ test('bônus abre a Agenda Pessoal fora do menu escolar e oferece conexão de id
  assert.equal(h.context.location.hash,'#radar');
  assert.equal(h.get('html').attributes['data-agenda-open'],'false');
  assert.equal(h.get('#agenda-actions').hidden,true);
+});
+test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferência',()=>{
+ const data=new Map();
+ const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const mobile={localStorage,matchMedia:()=>({matches:true})};
+ const first=ui(undefined,'',mobile,'');
+ first.get('#agenda-bonus').listeners.click();
+ first.window.listeners.hashchange();
+ assert.equal(data.size,1);
+ const desktop=ui(undefined,'',{...mobile,matchMedia:()=>({matches:false})},'');
+ assert.equal(desktop.context.location.hash,'');
+ const reopened=ui(undefined,'',mobile,'');
+ assert.equal(reopened.context.location.hash,'#agenda-pessoal');
+ assert.equal(reopened.get('#breadcrumb-title').textContent,'Agenda Pessoal');
+ reopened.get('#agenda-return').listeners.click();
+ reopened.window.listeners.hashchange();
+ assert.equal(data.size,0);
+ assert.equal(ui(undefined,'',mobile,'').context.location.hash,'');
+ first.window.listeners.hashchange();
+ assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
 });
 test('sem conexão há dois botões independentes e nenhum login separado',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null}});await settle();

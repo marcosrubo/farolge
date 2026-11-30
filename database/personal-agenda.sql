@@ -78,6 +78,15 @@ begin
     ));
   end if;
 
+  if p_operation = 'update-status' then
+    update public."CompromissosAgendaPessoal"
+      set "Status" = p_status, revisao = revisao + 1
+      where id = p_id and "Grupo" = v_group and revisao = p_revision
+        and p_status in ('Realizado', 'Arquivado');
+    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    return jsonb_build_object('saved', true);
+  end if;
+
   v_now := date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo');
 
   if p_operation in ('create', 'edit') then
@@ -115,6 +124,7 @@ begin
         from public."CompromissosAgendaPessoal" where "Grupo" = v_group
       ) compromissos
       where p_filter = 'Todos' or status = p_filter
+        or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
       order by data, hora, id limit 51 offset p_offset
     ) pagina;
     return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50);

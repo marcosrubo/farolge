@@ -25,6 +25,8 @@ const modules = [
 window.FarolMenuModules=modules;
 let archiveReturnHash='';
 let agendaReturnHash='';
+const agendaHash='#agenda-pessoal';
+const agendaRouteKey='farol-reabrir-agenda';
 let allowedModules=new Set(['bi-seed']),temporaryUser=null,moduleUserKey=null,overviewSelected=false,activeSearchConsultOnly=false;
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 
@@ -405,6 +407,20 @@ function setupEmailConnections(){
   refresh();
 }
 
+function rememberAgendaRoute(restore=false){
+  if(!window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches)return;
+  try {
+    const storage=window.localStorage;
+    if(restore&&!location.hash&&storage.getItem(agendaRouteKey)==='1'){
+      window.history.replaceState(window.history.state,'',location.pathname+location.search+agendaHash);
+    }
+    if(location.hash===agendaHash)storage.setItem(agendaRouteKey,'1');
+    else storage.removeItem(agendaRouteKey);
+  }catch{
+    // A navegação continua disponível quando o navegador bloqueia o armazenamento.
+  }
+}
+
 document.querySelector('#navigation').addEventListener('click',event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
   const link=event.target.closest('a[href^="#"]');
@@ -417,6 +433,7 @@ document.querySelector('#navigation').addEventListener('click',event=>{
   if(link.getAttribute?.('href')===location.hash)window.FarolRefreshConnections?.();
 });
 window.addEventListener('hashchange',event=>{
+  rememberAgendaRoute();
   if(location.hash==='#arquivo-morto'&&event?.oldURL){
     const previous=new URL(event.oldURL).hash;
     if(previous!=='#arquivo-morto')archiveReturnHash=previous;
@@ -428,6 +445,7 @@ window.addEventListener('hashchange',event=>{
   window.scrollTo(0,0);
   window.FarolRefreshConnections?.();
 });
+rememberAgendaRoute(true);
 updateSchool();
 setupEmailConnections();
 function returnFromAgenda(){
@@ -436,11 +454,11 @@ function returnFromAgenda(){
 }
 document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
 document.querySelector('#agenda-bonus').addEventListener('click',()=>{
-  if(location.hash==='#agenda-pessoal'){
+  if(location.hash===agendaHash){
     returnFromAgenda();
   }else{
     agendaReturnHash=location.hash;
-    location.hash='#agenda-pessoal';
+    location.hash=agendaHash;
   }
 });
 render();
