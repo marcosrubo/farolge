@@ -40,6 +40,8 @@
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     let groupMembers=[];
     const pendingChanges=new Map();
+    const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
+    const initialFilter=mobile?'Atrasado/Agendado':'Todos';
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
@@ -54,7 +56,7 @@
       <p id="agenda-feedback" role="status"></p>
       <div id="agenda-content" hidden>
         <div class="agenda-filters" role="group" aria-label="Filtros dos compromissos">
-          ${filters.map((status,index)=>`<label><input type="radio" name="agenda-filter" value="${status}" ${index===0?'checked':''}><span>${status}</span></label>`).join('')}
+          ${filters.map(status=>`<label><input type="radio" name="agenda-filter" value="${status}" ${status===initialFilter?'checked':''}><span>${status}</span></label>`).join('')}
         </div>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
         <p id="agenda-empty" hidden>Nenhum compromisso neste filtro.</p>
@@ -87,14 +89,14 @@
         <form method="dialog"><button class="button">Fechar</button></form>
       </dialog>
       <dialog id="agenda-edit" aria-labelledby="agenda-edit-title">
-        <h2 id="agenda-edit-title"></h2>
+        <h2 id="agenda-edit-title" tabindex="-1" autofocus></h2>
         <form id="agenda-edit-form">
           <label class="field">Responsável
             <select class="form-control" name="owner"></select>
           </label>
-          <div class="agenda-datetime">
-            <label class="field" id="agenda-date-field">Data <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
-            <label class="field">Hora de Brasília (opcional) <input class="form-control" type="time" name="time"></label>
+          <div class="agenda-datetime agenda-date-time-fields">
+            <label class="field" id="agenda-date-field">Data: <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+            <label class="field">Hora: <input class="form-control" type="time" name="time"></label>
           </div>
           <label class="agenda-recurrence-toggle" id="agenda-recurrence-toggle">
             <input type="checkbox" name="recurring" aria-controls="agenda-recurrence-fields"> Recorrente
@@ -136,6 +138,7 @@
     const sharing=find('#agenda-sharing'),memberForm=find('#agenda-member-form'),memberFeedback=find('#agenda-member-feedback');
     const members=find('#agenda-members'),addMember=find('#agenda-member-form button');
     const edit=find('#agenda-edit'),editForm=find('#agenda-edit-form'),editFeedback=find('#agenda-edit-feedback');
+    const editTitle=find('#agenda-edit-title');
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
@@ -186,19 +189,21 @@
       members.replaceChildren();
       editForm.reset();
       memberForm.reset();
-      find('input[name="agenda-filter"]').checked=true;
+      find(`input[name="agenda-filter"][value="${initialFilter}"]`).checked=true;
       sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
     }
 
-    function renderEntries(entries,hasMore){
+    function renderEntries(entries,hasMore,filter){
       list.replaceChildren();
       for(const entry of entries){
         const row=document.createElement('li');
         row.className='agenda-entry';
         row.dataset.status=entry.status;
+        const header=document.createElement('div');
+        header.className='agenda-entry-header';
         const when=document.createElement('strong');
         const schedule=schedules[entry.recurrence];
         const dateLabel=schedule
@@ -210,6 +215,12 @@
         const summary=document.createElement('div');
         summary.className='agenda-entry-summary';
         summary.append(description);
+        if(filter==='Todos'){
+          const status=document.createElement('small');
+          status.className='agenda-entry-status';
+          status.textContent=entry.status;
+          summary.append(status);
+        }
         const ownerLabel=entry.joint?groupLabel:entry.owner?'':unknownOwner;
         if(ownerLabel){
           const owner=document.createElement('small');
@@ -217,8 +228,6 @@
           owner.textContent=ownerLabel;
           summary.append(owner);
         }
-        const status=document.createElement('span');
-        status.textContent=entry.status;
         const actions=document.createElement('div');
         actions.className='agenda-entry-actions';
         const change=entryButton('Editar',()=>openEdit(entry));
@@ -236,7 +245,8 @@
           for(const button of buttons)button.disabled=true;
         }
         actions.append(...buttons);
-        row.append(when,summary,status,actions);
+        header.append(when,actions);
+        row.append(header,summary);
         list.append(row);
       }
       find('#agenda-empty').hidden=entries.length>0;
@@ -278,7 +288,7 @@
         offset=targetOffset;
         access.hidden=true;
         sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=false;
-        renderEntries(result.entries,result.hasMore);
+        renderEntries(result.entries,result.hasMore,filter);
         feedback.textContent=notice;
       }catch(error){
         if(error.name==='AbortError'||version!==listVersion)return;
@@ -361,7 +371,7 @@
       fillOwners(editOwner,owner);
       editOwner.required=!item||Boolean(owner);
       editFeedback.textContent='';
-      find('#agenda-edit-title').textContent=item?'Editar compromisso':'Novo compromisso';
+      editTitle.textContent=item?'Editar compromisso':'Novo compromisso';
       find('#agenda-status-field').hidden=!item;
       find('#agenda-recurrence-toggle').hidden=Boolean(item&&!item.recurrence);
       recurring.disabled=Boolean(item);
@@ -374,6 +384,7 @@
       showRecurrence(item?.recurrenceValue??'');
       save.disabled=false;
       edit.showModal();
+      editTitle.focus({preventScroll:true});
     }
 
     async function openSharing(){
