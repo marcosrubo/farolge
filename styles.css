@@ -351,6 +351,9 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-recurrence-toggle{display:flex;align-items:center;gap:7px;margin-bottom:14px}
 #agenda-recurrence-fields{border:1px solid var(--border);border-radius:8px;min-inline-size:0;margin:0 0 14px;padding:10px}
 #agenda-recurrence-fields .field{margin:0}
+.agenda-recurrence-start{grid-column:1/-1}
+#agenda-dates-list{display:grid;gap:6px;max-height:45dvh;overflow:auto;list-style:none;margin:0 0 12px;padding:0}
+#agenda-dates-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)}
 .agenda-workspace .form-control{width:100%;color:#253d34;font-size:14px}
 .agenda-datetime input{min-width:0;padding-inline:8px}
 .agenda-workspace select,.agenda-workspace textarea{display:block;margin-top:7px}

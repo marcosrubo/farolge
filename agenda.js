@@ -9,10 +9,15 @@
     anual:{label:'Anual',field:'Mês',values:['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']}
   };
   const pageSize=50;
+  const datesPageSize=20;
+  const displayDate=value=>value.split('-').reverse().join('/');
   const groupOwner='group',groupLabel='Todos do grupo',unknownOwner='Responsável não informado';
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
     invalid_agenda_recurrence:'Confira a frequência e o dia ou mês do compromisso recorrente.',
+    invalid_agenda_recurrence_start:'Informe uma data inicial válida para o recorrente.',
+    invalid_agenda_occurrence:'Essa data não está disponível para dar baixa.',
+    agenda_recurrence_locked:'A data inicial e a frequência ficam fixas depois da primeira baixa.',
     invalid_agenda_reminder:'Confira a descrição do lembrete.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
@@ -42,6 +47,7 @@
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     let groupMembers=[];
     let editReminder=false;
+    let datesItem=null,datesVersion=0,datesOffset=0,datesSaving=false;
     const pendingChanges=new Map();
     const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
     const initialFilter=mobile?'Atrasado/Agendado':'Todos';
@@ -117,6 +123,9 @@
                 <span id="agenda-recurrence-value-label"></span>
                 <select class="form-control" name="recurrenceValue" required disabled></select>
               </label>
+              <label class="field agenda-recurrence-start">Data inicial
+                <input class="form-control" type="date" name="recurrenceStart" min="0001-01-01" max="9999-12-31" required>
+              </label>
             </fieldset>
           </div>
           <label class="field">Descrição <textarea class="form-control" name="description" rows="4" maxlength="4000" required></textarea></label>
@@ -133,6 +142,17 @@
             <button class="button" type="button" data-agenda-cancel>Cancelar</button>
           </div>
         </form>
+      </dialog>
+      <dialog id="agenda-dates" aria-labelledby="agenda-dates-title">
+        <h2 id="agenda-dates-title">Datas do recorrente</h2>
+        <p id="agenda-dates-description"></p>
+        <p id="agenda-dates-feedback" role="status"></p>
+        <ul id="agenda-dates-list"></ul>
+        <div class="button-row">
+          <button class="button" type="button" id="agenda-dates-previous" hidden>Datas anteriores</button>
+          <button class="button" type="button" id="agenda-dates-next" hidden>Mais datas</button>
+          <button class="button" type="button" id="agenda-dates-close">Fechar</button>
+        </div>
       </dialog>`;
 
     const find=selector=>root.querySelector(selector);
@@ -148,7 +168,9 @@
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
-    const {date,time,recurring,recurrence,recurrenceValue,status:editStatus,owner:editOwner}=editForm.elements;
+    const datesDialog=find('#agenda-dates'),datesList=find('#agenda-dates-list'),datesFeedback=find('#agenda-dates-feedback');
+    const datesPrevious=find('#agenda-dates-previous'),datesNext=find('#agenda-dates-next'),datesClose=find('#agenda-dates-close');
+    const {date,time,recurring,recurrence,recurrenceValue,recurrenceStart,status:editStatus,owner:editOwner}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
@@ -183,6 +205,7 @@
       pendingChanges.clear();
       if(sharing.open)sharing.close();
       if(edit.open)edit.close();
+      if(datesDialog.open)datesDialog.close();
     }
 
     function reset(activeEmail){
@@ -216,7 +239,7 @@
           const when=document.createElement('strong');
           const dateLabel=schedule
             ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
-            :entry.date.split('-').reverse().join('/');
+            :displayDate(entry.date);
           when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
           header.append(when);
         }
@@ -225,6 +248,18 @@
         const summary=document.createElement('div');
         summary.className='agenda-entry-summary';
         summary.append(description);
+        if(schedule){
+          const details=document.createElement('small');
+          details.className='agenda-entry-owner';
+          const dates=[];
+          if(entry.recurrenceStart){
+            dates.push(`Datas que já passaram: ${entry.elapsedDates}`);
+            if(entry.nextScheduled)dates.push(`Próxima prevista: ${displayDate(entry.nextScheduled)}`);
+            if(entry.nextPending&&entry.nextPending!==entry.nextScheduled)dates.push(`Pendente desde: ${displayDate(entry.nextPending)}`);
+          }else dates.push('Informe a data inicial em Editar.');
+          details.textContent=dates.join(' · ');
+          summary.append(details);
+        }
         if(filter==='Todos'){
           const status=document.createElement('small');
           status.className='agenda-entry-status';
@@ -245,7 +280,7 @@
           ?entryButton('EXCLUIR',()=>changeEntry(entry,buttons,'delete'))
           :entryButton('Arquivar',()=>changeEntry(entry,buttons,'update-status','Arquivado'));
         if(archived)lastAction.classList.add('agenda-delete');
-        const buttons=schedule?[change,lastAction]:[
+        const buttons=schedule?[change,...(entry.recurrenceStart?[entryButton('Datas',()=>openDates(entry))]:[]),lastAction]:[
           change,entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')),lastAction
         ];
         change.setAttribute('aria-haspopup','dialog');
@@ -274,6 +309,63 @@
       button.textContent=label;
       button.addEventListener('click',onClick);
       return button;
+    }
+
+    function openDates(entry){
+      datesItem=entry;
+      datesOffset=0;
+      datesSaving=false;
+      datesList.replaceChildren();
+      find('#agenda-dates-description').textContent=entry.description;
+      datesDialog.showModal();
+      loadDates(0);
+    }
+
+    async function loadDates(targetOffset=datesOffset){
+      const version=++datesVersion,id=datesItem.id;
+      datesFeedback.textContent='Carregando datas…';
+      datesPrevious.disabled=datesNext.disabled=true;
+      try{
+        const result=await api('recurrence-dates',{id,offset:targetOffset});
+        if(version!==datesVersion||!datesDialog.open)return;
+        datesOffset=targetOffset;
+        datesPrevious.hidden=!datesOffset;
+        datesNext.hidden=!result.hasMore;
+        datesList.replaceChildren();
+        for(const item of result.dates){
+          const row=document.createElement('li'),label=document.createElement('span');
+          label.textContent=displayDate(item.date)+' · '+(item.done?'Realizado':'Pendente');
+          row.append(label);
+          if(!result.archived)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
+            ()=>setDateStatus(item,result.revision)));
+          datesList.append(row);
+        }
+        datesFeedback.textContent=result.dates.length?'':'Nenhuma data prevista nesta página.';
+      }catch(error){
+        if(error.name!=='AbortError'&&version===datesVersion&&datesDialog.open)datesFeedback.textContent=errorMessage(error);
+      }finally{
+        if(version===datesVersion)datesPrevious.disabled=datesNext.disabled=false;
+      }
+    }
+
+    async function setDateStatus(item,revision){
+      if(datesSaving)return;
+      datesSaving=true;
+      const version=datesVersion;
+      const buttons=[...datesList.querySelectorAll('button'),datesPrevious,datesNext,datesClose];
+      for(const button of buttons)button.disabled=true;
+      datesFeedback.textContent='Salvando…';
+      try{
+        await api('recurrence-status',{id:datesItem.id,date:item.date,done:!item.done,revision});
+        if(version!==datesVersion||!datesDialog.open)return;
+        await loadDates();
+        load();
+      }catch(error){
+        if(error.name!=='AbortError'&&version===datesVersion&&datesDialog.open)datesFeedback.textContent=errorMessage(error);
+      }finally{
+        datesSaving=false;
+        for(const button of buttons)button.disabled=false;
+      }
     }
 
     async function load(targetOffset=offset,notice=''){
@@ -394,6 +486,7 @@
       recurring.disabled=Boolean(item)||editReminder;
       recurring.checked=Boolean(item?.recurrence);
       recurrence.value=item?.recurrence||'';
+      recurrenceStart.value=item?.recurrenceStart||'';
       if(item){
         for(const key of ['date','time','description'])editForm.elements[key].value=item[key]??'';
         if(['Realizado','Arquivado'].includes(item.status))editStatus.value=item.status;
@@ -430,6 +523,10 @@
     recurrence.addEventListener('change',()=>updateRecurrenceValue());
     sharingShortcut.addEventListener('click',openSharing);
     closeEdit.addEventListener('click',()=>edit.close());
+    datesClose.addEventListener('click',()=>datesDialog.close());
+    datesPrevious.addEventListener('click',()=>loadDates(datesOffset-datesPageSize));
+    datesNext.addEventListener('click',()=>loadDates(datesOffset+datesPageSize));
+    datesDialog.addEventListener('cancel',event=>{if(datesSaving)event.preventDefault();});
     sharing.addEventListener('cancel',event=>{if(closeSharing.disabled)event.preventDefault();});
     edit.addEventListener('cancel',event=>{if(closeEdit.disabled)event.preventDefault();});
 

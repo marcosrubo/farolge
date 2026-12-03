@@ -558,16 +558,28 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'update-status',p_id:id,p_revision:2,p_status:'Realizado'});
  assert.equal((await agenda({operation:'list',filter:'Recorrente'})).status,200);
  assert.equal(calls.at(-1).p_filter,'Recorrente');
- const recurring={operation:'create',expectedEmail:email,id,description:'Conta',recurrence:'mensal',recurrenceValue:31};
+ const recurring={operation:'create',expectedEmail:email,id,description:'Conta',recurrence:'mensal',recurrenceValue:31,recurrenceStart:'2026-12-03'};
  assert.equal((await agenda(recurring)).status,200);
  assert.equal(calls.at(-1).p_recurrence,'mensal');
  assert.equal(calls.at(-1).p_recurrence_value,31);
  assert.equal(calls.at(-1).p_time,null);
+ assert.equal(calls.at(-1).p_recurrence_start,'2026-12-03');
+ for(const recurrenceStart of [undefined,'2027-02-29','2026-13-01']){
+  assert.equal((await agenda({...recurring,recurrenceStart})).json().error,'invalid_agenda_recurrence_start');
+ }
  for(const fields of [{recurrence:'semanal',recurrenceValue:8},{recurrence:'anual',recurrenceValue:13},
   {recurrenceValue:0},{recurrenceValue:'31'},{date:'2026-12-01'},{time:'24:00'}]){
   assert.equal((await agenda({...recurring,...fields})).json().error,'invalid_agenda_recurrence');
  }
  assert.equal((await agenda({...recurring,operation:'edit',revision:2,status:'Realizado'})).status,400);
+ const dates={operation:'recurrence-dates',expectedEmail:email,id,offset:20};
+ assert.equal((await agenda(dates)).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'recurrence-dates',p_id:id,p_offset:20});
+ const occurrence={operation:'recurrence-status',expectedEmail:email,id,date:'2026-12-31',done:true,revision:2};
+ assert.equal((await agenda(occurrence)).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'recurrence-status',p_id:id,p_date:'2026-12-31',p_done:true,p_revision:2});
+ assert.equal((await agenda({...occurrence,done:'true'})).status,400);
+ assert.equal((await agenda({...occurrence,expectedEmail:GENERAL_EMAIL})).status,409);
  const dated={operation:'create',expectedEmail:email,id,description:'Compromisso',date:'2026-12-01'};
  assert.equal((await agenda(dated)).status,200);
  assert.equal(calls.at(-1).p_time,null);

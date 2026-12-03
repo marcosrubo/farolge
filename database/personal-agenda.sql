@@ -27,12 +27,16 @@ alter table public."CompromissosAgendaPessoal"
   add column if not exists responsavel_email text,
   add column if not exists compromisso_conjunto boolean not null default false,
   add column if not exists lembrete boolean not null default false,
+  add column if not exists recorrencia_inicio date,
   alter column "Data" drop not null,
   alter column "Hora" drop not null;
 
 alter table public."CompromissosAgendaPessoal"
   drop constraint if exists agenda_responsavel_valido,
   add constraint agenda_responsavel_valido check (not compromisso_conjunto or responsavel_email is null),
+  drop constraint if exists agenda_inicio_recorrente_valido,
+  add constraint agenda_inicio_recorrente_valido check (recorrencia_inicio is null
+    or (recorrencia is not null and recorrencia_inicio between date '0001-01-01' and date '9999-12-31')),
   drop constraint if exists agenda_recorrencia_valida,
   add constraint agenda_recorrencia_valida check (
     (lembrete and recorrencia is null and recorrencia_valor is null and "Data" is null and "Hora" is null
@@ -51,16 +55,95 @@ revoke all on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" f
 grant select, insert, update on public."GruposAgendaPessoal", public."CompromissosAgendaPessoal" to service_role;
 grant delete on public."CompromissosAgendaPessoal" to service_role;
 
+create table if not exists public."DatasRecorrentesAgendaPessoal" (
+  compromisso uuid not null references public."CompromissosAgendaPessoal" (id) on delete cascade,
+  data_prevista date not null,
+  realizado boolean not null default false,
+  primary key (compromisso, data_prevista)
+);
+alter table public."DatasRecorrentesAgendaPessoal" enable row level security;
+revoke all on public."DatasRecorrentesAgendaPessoal" from public, anon, authenticated;
+grant select, insert, update, delete on public."DatasRecorrentesAgendaPessoal" to service_role;
+
+-- O índice zero representa a semana, o mês ou o ano da data inicial.
+create or replace function public.farol_agenda_indice(p_start date, p_frequency text, p_date date)
+returns integer language sql immutable strict set search_path = '' as $$
+  select case p_frequency
+    when 'semanal' then (date_trunc('week', p_date::timestamp)::date - date_trunc('week', p_start::timestamp)::date) / 7
+    when 'mensal' then extract(year from age(date_trunc('month', p_date::timestamp), date_trunc('month', p_start::timestamp)))::int * 12
+      + extract(month from age(date_trunc('month', p_date::timestamp), date_trunc('month', p_start::timestamp)))::int
+    when 'anual' then extract(year from p_date)::int - extract(year from p_start)::int
+  end
+$$;
+
+create or replace function public.farol_agenda_data(p_start date, p_frequency text, p_value integer, p_index integer)
+returns date language sql immutable strict set search_path = '' as $$
+  with periodo as (
+    select date_trunc('month', p_start::timestamp) + make_interval(months => p_index) as mes
+  ), prevista as (
+    select case p_frequency
+      when 'semanal' then date_trunc('week', p_start::timestamp)::date + (p_index * 7 + p_value - 1)
+      when 'mensal' then mes::date + least(p_value - 1, (mes + interval '1 month')::date - mes::date - 1)
+      when 'anual' then make_date(extract(year from p_start)::int + p_index, p_value, 1)
+    end as data
+    from periodo
+  )
+  select data from prevista where data <= date '9999-12-31'
+$$;
+
+create or replace function public.farol_agenda_pendencia(
+  p_id uuid, p_start date, p_frequency text, p_value integer, p_time time, p_now timestamp
+)
+returns table (primeiro integer, futuro integer, pendente date, proxima date)
+language sql stable set search_path = '' as $$
+  with limites as (
+    select (public.farol_agenda_data(p_start, p_frequency, p_value, 0) < p_start)::int as primeiro,
+      greatest(0, public.farol_agenda_indice(p_start, p_frequency, p_now::date)) as atual,
+      (select count(*)::int from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and realizado) as baixas
+    where p_start is not null
+  ), indices as (
+    select primeiro, greatest(primeiro, atual + case
+      when public.farol_agenda_data(p_start, p_frequency, p_value, atual) + coalesce(p_time, time '23:59') < p_now then 1 else 0
+    end) as futuro, baixas
+    from limites
+  )
+  select indices.primeiro, indices.futuro, pendente.data, proxima.data
+  from indices
+  left join lateral (
+    select data from generate_series(indices.primeiro, indices.primeiro + indices.baixas) i
+    cross join lateral public.farol_agenda_data(p_start, p_frequency, p_value, i) data
+    where data is not null and not exists (
+      select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and data_prevista = data and realizado
+    )
+    order by i limit 1
+  ) pendente on true
+  left join lateral (
+    select data from generate_series(indices.futuro, indices.futuro + indices.baixas) i
+    cross join lateral public.farol_agenda_data(p_start, p_frequency, p_value, i) data
+    where data is not null and not exists (
+      select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and data_prevista = data and realizado
+    )
+    order by i limit 1
+  ) proxima on true
+$$;
+
+revoke all on function public.farol_agenda_indice(date, text, date), public.farol_agenda_data(date, text, integer, integer),
+  public.farol_agenda_pendencia(uuid, date, text, integer, time, timestamp) from public, anon, authenticated;
+grant execute on function public.farol_agenda_indice(date, text, date), public.farol_agenda_data(date, text, integer, integer),
+  public.farol_agenda_pendencia(uuid, date, text, integer, time, timestamp) to service_role;
+
 -- Remove a assinatura anterior para manter uma só função no PostgREST.
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer);
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer);
+drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text);
 
 create or replace function public.farol_personal_agenda(
   p_email text, p_operation text, p_member text default null,
   p_filter text default 'Todos', p_offset integer default 0,
   p_id uuid default null, p_date date default null, p_time time default null,
   p_description text default null, p_status text default null, p_revision integer default null,
-  p_recurrence text default null, p_recurrence_value integer default null, p_owner text default null
+  p_recurrence text default null, p_recurrence_value integer default null, p_owner text default null,
+  p_recurrence_start date default null, p_done boolean default null
 )
 returns jsonb
 language plpgsql
@@ -74,6 +157,12 @@ declare
   v_status text;
   v_entries jsonb;
   v_members jsonb;
+  v_item public."CompromissosAgendaPessoal"%rowtype;
+  v_summary record;
+  v_index integer;
+  v_last integer;
+  v_start date;
+  v_date date;
   v_listing boolean := p_operation in ('list', 'list-with-reminders');
   v_reminder boolean := p_operation in ('create-reminder', 'edit-reminder');
 begin
@@ -133,6 +222,57 @@ begin
 
   v_now := date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo');
 
+  if p_operation in ('recurrence-dates', 'recurrence-status') then
+    select * into v_item from public."CompromissosAgendaPessoal"
+      where id = p_id and "Grupo" = v_group and recorrencia_inicio is not null for update;
+    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+
+    if p_operation = 'recurrence-status' then
+      if v_item."Status" = 'Arquivado' or v_item.revisao <> p_revision or p_done is null then
+        return jsonb_build_object('error', 'agenda_conflict');
+      end if;
+      v_index := public.farol_agenda_indice(v_item.recorrencia_inicio, v_item.recorrencia, p_date);
+      if p_date is null or p_date < v_item.recorrencia_inicio
+        or p_date is distinct from public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_index) then
+        return jsonb_build_object('error', 'invalid_agenda_occurrence');
+      end if;
+      select * into v_summary from public.farol_agenda_pendencia(
+        p_id, v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_item."Hora", v_now);
+      if v_index > v_summary.futuro and not exists (
+        select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and data_prevista = p_date
+      ) then return jsonb_build_object('error', 'invalid_agenda_occurrence'); end if;
+      insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista, realizado)
+        values (p_id, p_date, p_done)
+        on conflict (compromisso, data_prevista) do update set realizado = excluded.realizado;
+      if p_done then
+        v_date := public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_index + 1);
+        if v_date is not null then
+          insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista) values (p_id, v_date)
+            on conflict do nothing;
+        end if;
+      end if;
+      return jsonb_build_object('saved', true);
+    end if;
+
+    select * into v_summary from public.farol_agenda_pendencia(
+      p_id, v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_item."Hora", v_now);
+    select greatest(v_summary.futuro, public.farol_agenda_indice(
+      v_item.recorrencia_inicio, v_item.recorrencia, max(data_prevista))) into v_last
+      from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id;
+
+    -- Mostra até 20 datas por página, incluindo as datas futuras já abertas por uma baixa.
+    select coalesce(jsonb_agg(jsonb_build_object('date', prevista, 'done', coalesce(registro.realizado, false))
+      order by indice), '[]'::jsonb) into v_entries
+    from (
+      select indice, public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, indice) as prevista
+      from generate_series(v_summary.primeiro + p_offset, least(v_last, v_summary.primeiro + p_offset + 20)) indice
+    ) datas
+    left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista
+    where prevista is not null;
+    return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
+      'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao);
+  end if;
+
   if v_reminder or p_operation in ('create', 'edit') then
     if v_reminder and (p_date is not null or p_time is not null
       or p_recurrence is not null or p_recurrence_value is not null or p_status is not null) then
@@ -145,26 +285,54 @@ begin
       else 'Agendado'
     end;
     if p_operation in ('create', 'create-reminder') then
+      if p_recurrence is not null and p_recurrence_start is null then
+        return jsonb_build_object('error', 'invalid_agenda_recurrence_start');
+      end if;
       insert into public."CompromissosAgendaPessoal"
-        (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor, responsavel_email, compromisso_conjunto, lembrete)
+        (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor, responsavel_email, compromisso_conjunto, lembrete, recorrencia_inicio)
         values (p_id, v_group, p_date, p_time, p_description, v_status, p_recurrence, p_recurrence_value,
-          nullif(coalesce(p_owner, p_email), 'group'), p_owner is not distinct from 'group', v_reminder)
-        on conflict (id) do nothing;
-      if not exists (select 1 from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group) then
-        return jsonb_build_object('error', 'agenda_conflict');
+          nullif(coalesce(p_owner, p_email), 'group'), p_owner is not distinct from 'group', v_reminder, p_recurrence_start)
+        on conflict (id) do nothing returning * into v_item;
+      if not found then
+        if not exists (select 1 from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group) then
+          return jsonb_build_object('error', 'agenda_conflict');
+        end if;
+        return jsonb_build_object('saved', true);
       end if;
     else
+      select * into v_item from public."CompromissosAgendaPessoal"
+        where id = p_id and "Grupo" = v_group and revisao = p_revision and lembrete = v_reminder
+          and (recorrencia is null) = (p_recurrence is null) for update;
+      if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+      if v_item.recorrencia is not null and v_status = 'Realizado' then return jsonb_build_object('error', 'agenda_conflict'); end if;
+      v_start := coalesce(p_recurrence_start, v_item.recorrencia_inicio);
+      if (v_item.recorrencia, v_item.recorrencia_valor, v_item.recorrencia_inicio)
+        is distinct from (p_recurrence, p_recurrence_value, v_start) then
+        if exists (select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and realizado) then
+          return jsonb_build_object('error', 'agenda_recurrence_locked');
+        end if;
+        delete from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id;
+      end if;
       update public."CompromissosAgendaPessoal"
         set "Data" = p_date, "Hora" = p_time, "Descrição" = p_description,
           "Status" = case when lembrete then "Status" else v_status end,
-          recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, revisao = revisao + 1,
+          recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, recorrencia_inicio = v_start, revisao = revisao + 1,
           responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
           compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end
         where id = p_id and "Grupo" = v_group and revisao = p_revision
           and lembrete = v_reminder
           and (recorrencia is null) = (p_recurrence is null)
-          and (recorrencia is null or v_status <> 'Realizado');
+          and (recorrencia is null or v_status <> 'Realizado') returning * into v_item;
       if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    end if;
+    if v_item.recorrencia_inicio is not null then
+      v_date := public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, 0);
+      if v_date < v_item.recorrencia_inicio then
+        v_date := public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, 1);
+      end if;
+      if v_date is not null then
+        insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista) values (p_id, v_date) on conflict do nothing;
+      end if;
     end if;
     return jsonb_build_object('saved', true);
   end if;
@@ -172,17 +340,16 @@ begin
   if v_listing then
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', data, 'time', to_char(hora, 'HH24:MI'),
       'description', descricao, 'status', status, 'revision', revisao,
-      'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor,
+      'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
+      'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete)
-      order by ordem_recorrencia, recorrencia_valor, data, hora, id), '[]'::jsonb)
+      order by ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
       select * from (
         select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
-          responsavel_email, compromisso_conjunto, lembrete,
-          case when lembrete then 4 else
-            case recorrencia when 'semanal' then 1 when 'mensal' then 2 when 'anual' then 3 else 0 end
-          end as ordem_recorrencia,
+          responsavel_email, compromisso_conjunto, lembrete, recorrencia_inicio,
+          case when lembrete then 2 when recorrencia is not null then 1 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
             when lembrete then 'Lembrete'
             when recorrencia is not null then 'Recorrente'
@@ -191,10 +358,11 @@ begin
         where "Grupo" = v_group and (p_owner is null or p_owner = 'group' or responsavel_email = p_owner)
           and (p_operation = 'list-with-reminders' or p_filter = 'Lembretes' or not lembrete)
       ) compromissos
+      left join lateral public.farol_agenda_pendencia(id, recorrencia_inicio, recorrencia, recorrencia_valor, hora, v_now) on true
       where p_filter = 'Todos' or status = p_filter
         or (p_filter = 'Lembretes' and status = 'Lembrete')
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
-      order by ordem_recorrencia, recorrencia_valor, data, hora, id limit 51 offset p_offset
+      order by ordem_recorrencia, pendente, recorrencia_valor, data, hora, id limit 51 offset p_offset
     ) pagina;
     return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50, 'members', v_members);
   end if;
@@ -203,9 +371,9 @@ begin
 end;
 $$;
 
-revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text)
+revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean)
   from public, anon, authenticated;
-grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text)
+grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean)
   to service_role;
 
 commit;
