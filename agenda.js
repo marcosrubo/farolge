@@ -1,7 +1,8 @@
 'use strict';
 
 (() => {
-  const filters=['Todos','Atrasado/Agendado','Recorrente','Realizado','Arquivado'];
+  const reminderFilter='Lembretes';
+  const filters=['Todos','Atrasado/Agendado','Recorrente',reminderFilter,'Realizado','Arquivado'];
   const schedules={
     semanal:{label:'Semanal',field:'Dia da semana',values:['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo']},
     mensal:{label:'Mensal',field:'Dia do mês',values:Array.from({length:31},(_,index)=>'Dia '+(index+1))},
@@ -12,6 +13,7 @@
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
     invalid_agenda_recurrence:'Confira a frequência e o dia ou mês do compromisso recorrente.',
+    invalid_agenda_reminder:'Confira a descrição do lembrete.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
     agenda_owner_outside_group:'O responsável selecionado precisa fazer parte deste grupo.',
@@ -39,6 +41,7 @@
   function mount(root,openConnection,sharingShortcut){
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     let groupMembers=[];
+    let editReminder=false;
     const pendingChanges=new Map();
     const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
     const initialFilter=mobile?'Atrasado/Agendado':'Todos';
@@ -94,26 +97,28 @@
           <label class="field">Responsável
             <select class="form-control" name="owner"></select>
           </label>
-          <div class="agenda-datetime agenda-date-time-fields">
-            <label class="field" id="agenda-date-field">Data: <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
-            <label class="field">Hora: <input class="form-control" type="time" name="time"></label>
+          <div id="agenda-scheduling-fields">
+            <div class="agenda-datetime agenda-date-time-fields">
+              <label class="field" id="agenda-date-field">Data: <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
+              <label class="field">Hora: <input class="form-control" type="time" name="time"></label>
+            </div>
+            <label class="agenda-recurrence-toggle" id="agenda-recurrence-toggle">
+              <input type="checkbox" name="recurring" aria-controls="agenda-recurrence-fields"> Recorrente
+            </label>
+            <fieldset id="agenda-recurrence-fields" class="agenda-datetime" hidden disabled>
+              <legend>Recorrência</legend>
+              <label class="field">Frequência
+                <select class="form-control" name="recurrence" required>
+                  <option value="">Selecione</option>
+                  ${Object.entries(schedules).map(([key,item])=>`<option value="${key}">${item.label}</option>`).join('')}
+                </select>
+              </label>
+              <label class="field" id="agenda-recurrence-value-field" hidden>
+                <span id="agenda-recurrence-value-label"></span>
+                <select class="form-control" name="recurrenceValue" required disabled></select>
+              </label>
+            </fieldset>
           </div>
-          <label class="agenda-recurrence-toggle" id="agenda-recurrence-toggle">
-            <input type="checkbox" name="recurring" aria-controls="agenda-recurrence-fields"> Recorrente
-          </label>
-          <fieldset id="agenda-recurrence-fields" class="agenda-datetime" hidden disabled>
-            <legend>Recorrência</legend>
-            <label class="field">Frequência
-              <select class="form-control" name="recurrence" required>
-                <option value="">Selecione</option>
-                ${Object.entries(schedules).map(([key,item])=>`<option value="${key}">${item.label}</option>`).join('')}
-              </select>
-            </label>
-            <label class="field" id="agenda-recurrence-value-field" hidden>
-              <span id="agenda-recurrence-value-label"></span>
-              <select class="form-control" name="recurrenceValue" required disabled></select>
-            </label>
-          </fieldset>
           <label class="field">Descrição <textarea class="form-control" name="description" rows="4" maxlength="4000" required></textarea></label>
           <label class="field" id="agenda-status-field">Status
             <select class="form-control" name="status">
@@ -131,6 +136,7 @@
       </dialog>`;
 
     const find=selector=>root.querySelector(selector);
+    const currentFilter=()=>find('input[name="agenda-filter"]:checked').value;
     const ownerFilter=find('#agenda-owner-filter');
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
@@ -142,7 +148,7 @@
     const save=find('#agenda-edit-form button[type="submit"]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
-    const {date,recurring,recurrence,recurrenceValue,status:editStatus,owner:editOwner}=editForm.elements;
+    const {date,time,recurring,recurrence,recurrenceValue,status:editStatus,owner:editOwner}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
 
@@ -190,6 +196,7 @@
       editForm.reset();
       memberForm.reset();
       find(`input[name="agenda-filter"][value="${initialFilter}"]`).checked=true;
+      newEntry.textContent='Novo compromisso';
       sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
@@ -204,12 +211,15 @@
         row.dataset.status=entry.status;
         const header=document.createElement('div');
         header.className='agenda-entry-header';
-        const when=document.createElement('strong');
         const schedule=schedules[entry.recurrence];
-        const dateLabel=schedule
-          ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
-          :entry.date.split('-').reverse().join('/');
-        when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
+        if(!entry.reminder){
+          const when=document.createElement('strong');
+          const dateLabel=schedule
+            ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
+            :entry.date.split('-').reverse().join('/');
+          when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
+          header.append(when);
+        }
         const description=document.createElement('p');
         description.textContent=entry.description;
         const summary=document.createElement('div');
@@ -221,11 +231,10 @@
           status.textContent=entry.status;
           summary.append(status);
         }
-        const ownerLabel=entry.joint?groupLabel:entry.owner?'':unknownOwner;
-        if(ownerLabel){
+        if(!entry.joint&&!entry.owner){
           const owner=document.createElement('small');
           owner.className='agenda-entry-owner';
-          owner.textContent=ownerLabel;
+          owner.textContent=unknownOwner;
           summary.append(owner);
         }
         const actions=document.createElement('div');
@@ -245,11 +254,13 @@
           for(const button of buttons)button.disabled=true;
         }
         actions.append(...buttons);
-        header.append(when,actions);
+        header.append(actions);
         row.append(header,summary);
         list.append(row);
       }
-      find('#agenda-empty').hidden=entries.length>0;
+      const empty=find('#agenda-empty');
+      empty.textContent=filter===reminderFilter?'Nenhum lembrete neste filtro.':'Nenhum compromisso neste filtro.';
+      empty.hidden=entries.length>0;
       pages.hidden=!offset&&!hasMore;
       previous.disabled=offset===0;
       next.disabled=!hasMore;
@@ -267,12 +278,12 @@
 
     async function load(targetOffset=offset,notice=''){
       const version=++listVersion;
-      const filter=find('input[name="agenda-filter"]:checked').value;
+      const filter=currentFilter();
       const owner=ownerFilter.value;
       feedback.textContent='Carregando compromissos…';
       previous.disabled=next.disabled=true;
       try{
-        const result=await api('list',{filter,offset:targetOffset,owner});
+        const result=await api('list-with-reminders',{filter,offset:targetOffset,owner});
         if(version!==listVersion)return;
         if(email&&email!==result.email){
           reset(result.email);
@@ -356,7 +367,8 @@
       const enabled=recurring.checked;
       const fields=find('#agenda-recurrence-fields');
       fields.hidden=fields.disabled=!enabled;
-      find('#agenda-date-field').hidden=date.disabled=enabled;
+      find('#agenda-date-field').hidden=enabled;
+      date.disabled=enabled||editReminder;
       completeOption.hidden=completeOption.disabled=enabled;
       editStatus.options[0].textContent=enabled?'Recorrente':'Atrasado/Agendado conforme data e hora';
       if(enabled&&editStatus.value==='Realizado')editStatus.value='automatic';
@@ -365,16 +377,21 @@
 
     function openEdit(item){
       editItem=item;
+      editReminder=item?item.reminder===true:currentFilter()===reminderFilter;
+      const kind=editReminder?'lembrete':'compromisso';
       createId=item?null:crypto.randomUUID();
       editForm.reset();
       const owner=item?(item.joint?groupOwner:item.owner||''):ownerFilter.value;
       fillOwners(editOwner,owner);
       editOwner.required=!item||Boolean(owner);
       editFeedback.textContent='';
-      editTitle.textContent=item?'Editar compromisso':'Novo compromisso';
-      find('#agenda-status-field').hidden=!item;
+      editTitle.textContent=(item?'Editar ':'Novo ')+kind;
+      save.textContent='Salvar '+kind;
+      find('#agenda-scheduling-fields').hidden=time.disabled=editReminder;
+      find('#agenda-status-field').hidden=!item||editReminder;
+      editStatus.disabled=editReminder;
       find('#agenda-recurrence-toggle').hidden=Boolean(item&&!item.recurrence);
-      recurring.disabled=Boolean(item);
+      recurring.disabled=Boolean(item)||editReminder;
       recurring.checked=Boolean(item?.recurrence);
       recurrence.value=item?.recurrence||'';
       if(item){
@@ -446,7 +463,8 @@
         delete fields.recurring;
         if(!fields.owner)delete fields.owner;
         if(recurring.checked)fields.recurrenceValue=Number(fields.recurrenceValue);
-        await api(editItem?'edit':'create',{...fields,id:editItem?.id||createId,revision:editItem?.revision});
+        const operation=(editItem?'edit':'create')+(editReminder?'-reminder':'');
+        await api(operation,{...fields,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
         load(editItem?offset:0);
       }catch(error){
@@ -459,6 +477,7 @@
     });
 
     function applyFilters(){
+      newEntry.textContent=currentFilter()===reminderFilter?'Novo lembrete':'Novo compromisso';
       list.replaceChildren();
       pages.hidden=find('#agenda-empty').hidden=true;
       offset=0;

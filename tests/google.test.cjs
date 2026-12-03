@@ -588,6 +588,18 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal(calls.at(-1).p_owner,owner);
  assert.equal((await agenda({...dated,owner:'pessoa@example.com'})).json().error,'invalid_agenda_owner');
  assert.equal((await agenda({operation:'list',owner:{email}})).json().error,'invalid_agenda_owner');
+ assert.equal((await agenda({operation:'list-with-reminders',filter:'Lembretes',owner})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'list-with-reminders',p_filter:'Lembretes',p_offset:0,p_owner:owner});
+ const reminder={operation:'create-reminder',expectedEmail:email,id,description:'Rever documentos',owner};
+ assert.equal((await agenda(reminder)).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'create-reminder',p_id:id,p_revision:undefined,p_owner:owner});
+ for(const extra of [{date:'2026-12-03'},{time:'10:00'},{recurrence:'mensal'},{status:'Realizado'},{description:'  '}]){
+  assert.equal((await agenda({...reminder,...extra})).json().error,'invalid_agenda_reminder');
+ }
+ assert.equal((await agenda({...reminder,operation:'edit-reminder'})).status,400);
+ assert.equal((await agenda({...reminder,operation:'edit-reminder',revision:2,owner:'group'})).status,200);
+ assert.equal(calls.at(-1).p_revision,2);
+ assert.equal(calls.at(-1).p_owner,'group');
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{

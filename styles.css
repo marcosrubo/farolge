@@ -334,7 +334,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-entry p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .agenda-entry-status{display:block;margin-top:4px;font-weight:600}
 .agenda-entry-owner{display:block;margin-top:4px;color:#52664f;overflow-wrap:anywhere}
-.agenda-entry-actions{display:flex;gap:6px;flex-shrink:0;justify-content:flex-end}
+.agenda-entry-actions{display:flex;gap:6px;flex-shrink:0;justify-content:flex-end;margin-inline-start:auto}
 .agenda-entry-actions .button{padding-inline:10px;white-space:nowrap}
 .agenda-entry-actions .agenda-delete{color:#a11720;font-weight:700}
 .agenda-entry[data-status="Atrasado"]{color:#a11720}

@@ -1,6 +1,6 @@
 'use strict';
 
-const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Recorrente','Realizado','Arquivado'];
+const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Recorrente','Lembretes','Realizado','Arquivado'];
 const manualStatuses=['Realizado','Arquivado'];
 const recurrenceLimits={semanal:7,mensal:31,anual:12};
 const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\.com)$/;
@@ -37,6 +37,8 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
         }
         throw fail('agenda_unavailable',503);
       }
+      if(result?.error==='invalid_agenda'&&['list-with-reminders','create-reminder','edit-reminder'].includes(params.p_operation))
+        throw fail('agenda_setup_required',503);
       if(result?.error)throw fail(result.error,409);
       if(result?.entries){
         result.entries=result.entries.map(item=>({...item,description:unseal(item.description,config.key,key(item.id))}));
@@ -49,8 +51,9 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
 async function handleAgenda({body,store,email}){
   const {operation,expectedEmail}=body;
   const params={p_email:email,p_operation:operation};
-  if(operation!=='list'&&expectedEmail!==email)throw fail('account_changed',409);
-  if(operation==='list'){
+  const listing=operation==='list'||operation==='list-with-reminders';
+  if(!listing&&expectedEmail!==email)throw fail('account_changed',409);
+  if(listing){
     const {filter='Todos',offset=0}=body;
     if(!statuses.includes(filter)||!Number.isSafeInteger(offset)||offset<0||offset>2147483597)
       throw fail('invalid_agenda',400);
@@ -63,19 +66,27 @@ async function handleAgenda({body,store,email}){
       throw fail('invalid_agenda_email',400);
     return store.personalAgenda({...params,p_member:member});
   }
-  if(!['create','edit','update-status','delete'].includes(operation))throw fail('invalid_agenda',400);
+  const reminder=operation==='create-reminder'||operation==='edit-reminder';
+  const creating=operation==='create'||operation==='create-reminder';
+  if(!reminder&&!['create','edit','update-status','delete'].includes(operation))throw fail('invalid_agenda',400);
   const {id,date,time,status='automatic',revision,recurrence=null,recurrenceValue=null}=body;
   if(typeof id!=='string'||!uuidPattern.test(id)
-    ||(operation!=='create'&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
+    ||(!creating&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
   if(operation==='delete')return store.personalAgenda({...params,p_id:id,p_revision:revision});
   if(operation==='update-status'){
     if(!manualStatuses.includes(status))throw fail('invalid_agenda',400);
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
   }
   const description=typeof body.description==='string'?body.description.trim():'';
+  const validDescription=Boolean(description)&&description.length<=4000&&!description.includes('\0');
+  if(reminder){
+    if(!validDescription||date!=null||time!=null||recurrence!==null||recurrenceValue!==null||body.status!==undefined)
+      throw fail('invalid_agenda_reminder',400);
+    return store.personalAgenda({...params,p_id:id,p_revision:revision,...ownerParams(body.owner)},description);
+  }
   const validTime=time==null||time===''||(typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time));
   const recurring=recurrence!==null;
-  if(!description||description.length>4000||description.includes('\0')
+  if(!validDescription
     ||(status!=='automatic'&&(operation==='create'||!manualStatuses.includes(status))))throw fail('invalid_agenda',400);
   if(recurring){
     if(typeof recurrence!=='string'||!Object.hasOwn(recurrenceLimits,recurrence)||!Number.isInteger(recurrenceValue)
