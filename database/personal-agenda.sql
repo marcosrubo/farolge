@@ -91,6 +91,13 @@ returns date language sql immutable strict set search_path = '' as $$
   select data from prevista where data <= date '9999-12-31'
 $$;
 
+create or replace function public.farol_agenda_data_vigente(p_start date, p_frequency text, p_value integer, p_date date)
+returns boolean language sql immutable set search_path = '' as $$
+  select coalesce(p_date >= p_start and p_date = public.farol_agenda_data(
+    p_start, p_frequency, p_value, public.farol_agenda_indice(p_start, p_frequency, p_date)
+  ), false)
+$$;
+
 create or replace function public.farol_agenda_pendencia(
   p_id uuid, p_start date, p_frequency text, p_value integer, p_time time, p_now timestamp
 )
@@ -128,8 +135,10 @@ language sql stable set search_path = '' as $$
 $$;
 
 revoke all on function public.farol_agenda_indice(date, text, date), public.farol_agenda_data(date, text, integer, integer),
+  public.farol_agenda_data_vigente(date, text, integer, date),
   public.farol_agenda_pendencia(uuid, date, text, integer, time, timestamp) from public, anon, authenticated;
 grant execute on function public.farol_agenda_indice(date, text, date), public.farol_agenda_data(date, text, integer, integer),
+  public.farol_agenda_data_vigente(date, text, integer, date),
   public.farol_agenda_pendencia(uuid, date, text, integer, time, timestamp) to service_role;
 
 -- Remove a assinatura anterior para manter uma só função no PostgREST.
@@ -161,6 +170,9 @@ declare
   v_summary record;
   v_index integer;
   v_last integer;
+  v_old_count integer;
+  v_skip integer;
+  v_current_date boolean;
   v_start date;
   v_date date;
   v_listing boolean := p_operation in ('list', 'list-with-reminders');
@@ -232,19 +244,16 @@ begin
         return jsonb_build_object('error', 'agenda_conflict');
       end if;
       v_index := public.farol_agenda_indice(v_item.recorrencia_inicio, v_item.recorrencia, p_date);
-      if p_date is null or p_date < v_item.recorrencia_inicio
-        or p_date is distinct from public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_index) then
-        return jsonb_build_object('error', 'invalid_agenda_occurrence');
-      end if;
+      v_current_date := public.farol_agenda_data_vigente(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, p_date);
       select * into v_summary from public.farol_agenda_pendencia(
         p_id, v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_item."Hora", v_now);
-      if v_index > v_summary.futuro and not exists (
+      if (not v_current_date or v_index > v_summary.futuro) and not exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and data_prevista = p_date
       ) then return jsonb_build_object('error', 'invalid_agenda_occurrence'); end if;
       insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista, realizado)
         values (p_id, p_date, p_done)
         on conflict (compromisso, data_prevista) do update set realizado = excluded.realizado;
-      if p_done then
+      if p_done and v_current_date then
         v_date := public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_index + 1);
         if v_date is not null then
           insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista) values (p_id, v_date)
@@ -256,19 +265,33 @@ begin
 
     select * into v_summary from public.farol_agenda_pendencia(
       p_id, v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_item."Hora", v_now);
-    select greatest(v_summary.futuro, public.farol_agenda_indice(
-      v_item.recorrencia_inicio, v_item.recorrencia, max(data_prevista))) into v_last
-      from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id;
+    with salvas as (
+      select data_prevista, public.farol_agenda_data_vigente(
+        v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, data_prevista) as vigente
+      from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id
+    )
+    select greatest(v_summary.futuro, public.farol_agenda_indice(v_item.recorrencia_inicio, v_item.recorrencia,
+      max(data_prevista) filter (where vigente))), count(*) filter (where not vigente)
+      into v_last, v_old_count from salvas;
 
-    -- Mostra até 20 datas por página, incluindo as datas futuras já abertas por uma baixa.
-    select coalesce(jsonb_agg(jsonb_build_object('date', prevista, 'done', coalesce(registro.realizado, false))
-      order by indice), '[]'::jsonb) into v_entries
-    from (
-      select indice, public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, indice) as prevista
-      from generate_series(v_summary.primeiro + p_offset, least(v_last, v_summary.primeiro + p_offset + 20)) indice
-    ) datas
-    left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista
-    where prevista is not null;
+    -- Mesmo que todas as datas antigas venham antes das vigentes, estas posições já ficaram para trás.
+    v_skip := greatest(0, p_offset - v_old_count);
+    with agenda_atual as (
+      select public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, indice) as prevista
+      from generate_series(v_summary.primeiro + v_skip, least(v_last, v_summary.primeiro + p_offset + 20)) indice
+    ), pagina as (
+      select prevista, false as anterior from agenda_atual where prevista is not null
+      union all
+      select data_prevista, true from public."DatasRecorrentesAgendaPessoal"
+      where compromisso = p_id and not public.farol_agenda_data_vigente(
+        v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, data_prevista)
+    ), ordenada as (
+      select prevista, anterior from pagina order by prevista limit 21 offset (p_offset - v_skip)
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('date', prevista, 'done', coalesce(registro.realizado, false),
+      'previousSchedule', anterior) order by prevista), '[]'::jsonb) into v_entries
+    from ordenada
+    left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista;
     return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
       'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao);
   end if;
@@ -306,12 +329,9 @@ begin
       if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
       if v_item.recorrencia is not null and v_status = 'Realizado' then return jsonb_build_object('error', 'agenda_conflict'); end if;
       v_start := coalesce(p_recurrence_start, v_item.recorrencia_inicio);
-      if (v_item.recorrencia, v_item.recorrencia_valor, v_item.recorrencia_inicio)
-        is distinct from (p_recurrence, p_recurrence_value, v_start) then
-        if exists (select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and realizado) then
-          return jsonb_build_object('error', 'agenda_recurrence_locked');
-        end if;
-        delete from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id;
+      if (v_item.recorrencia, v_item.recorrencia_valor) is distinct from (p_recurrence, p_recurrence_value)
+        and exists (select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and realizado) then
+        return jsonb_build_object('error', 'agenda_recurrence_locked');
       end if;
       update public."CompromissosAgendaPessoal"
         set "Data" = p_date, "Hora" = p_time, "Descrição" = p_description,

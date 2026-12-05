@@ -17,7 +17,7 @@
     invalid_agenda_recurrence:'Confira a frequência e o dia ou mês do compromisso recorrente.',
     invalid_agenda_recurrence_start:'Informe uma data inicial válida para o recorrente.',
     invalid_agenda_occurrence:'Essa data não está disponível para dar baixa.',
-    agenda_recurrence_locked:'A data inicial e a frequência ficam fixas depois da primeira baixa.',
+    agenda_recurrence_locked:'A frequência e o dia ou mês ficam fixos enquanto houver datas realizadas.',
     invalid_agenda_reminder:'Confira a descrição do lembrete.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
@@ -334,7 +334,8 @@
         datesList.replaceChildren();
         for(const item of result.dates){
           const row=document.createElement('li'),label=document.createElement('span');
-          label.textContent=displayDate(item.date)+' · '+(item.done?'Realizado':'Pendente');
+          label.textContent=displayDate(item.date)+' · '+(item.done?'Realizado':'Pendente')+
+            (item.previousSchedule?' · Calendário anterior':'');
           row.append(label);
           if(!result.archived)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
             ()=>setDateStatus(item,result.revision)));
