@@ -18,6 +18,7 @@
     invalid_agenda_recurrence_start:'Informe uma data inicial válida para o recorrente.',
     invalid_agenda_occurrence:'Essa data não está disponível para dar baixa.',
     agenda_recurrence_locked:'A frequência e o dia ou mês ficam fixos enquanto houver datas realizadas.',
+    agenda_recurrence_start_setup_required:'O Supabase ainda bloqueia a alteração da data inicial. A administração do FAROL precisa aplicar o SQL atualizado da Agenda Pessoal.',
     invalid_agenda_reminder:'Confira a descrição do lembrete.',
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
@@ -554,6 +555,8 @@
       event.preventDefault();
       if(save.disabled)return;
       const session=generation;
+      const changedStart=Boolean(editItem?.recurrence)&&recurrenceStart.value!==(editItem.recurrenceStart||'');
+      const sameFrequency=editItem?.recurrence===recurrence.value&&editItem?.recurrenceValue===Number(recurrenceValue.value);
       save.disabled=closeEdit.disabled=true;
       editFeedback.textContent='Salvando…';
       try{
@@ -564,9 +567,13 @@
         const operation=(editItem?'edit':'create')+(editReminder?'-reminder':'');
         await api(operation,{...fields,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
-        load(editItem?offset:0);
+        const notice=changedStart?`Data inicial alterada para ${displayDate(fields.recurrenceStart)}. Vencimentos recalculados.`:'';
+        load(editItem?offset:0,notice);
       }catch(error){
-        if(error.name!=='AbortError')editFeedback.textContent=errorMessage(error);
+        if(error.name!=='AbortError'){
+          editFeedback.textContent=changedStart&&sameFrequency&&error.message==='agenda_recurrence_locked'
+            ?messages.agenda_recurrence_start_setup_required:errorMessage(error);
+        }
         if(error.message==='agenda_conflict')load();
       }finally{
         closeEdit.disabled=false;
