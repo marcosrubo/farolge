@@ -619,6 +619,23 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...conversion,revision:undefined})).status,400);
 });
 
+test('conexão para Finanças usa o grupo da Agenda Pessoal e reabre a rota do bônus',async()=>{
+ const h=harness(),email='financas@gmail.com';
+ h.setEmail(email);
+ const flow=await h.start('personal','',{route:'financas',agendaOnly:true});
+ assert.deepEqual(flow.options.scope,['openid','email']);
+ const login=await h.callback(flow);
+ assert.match(login.headers.location,/connection=agenda_connected.*#financas$/);
+ const body={operation:'group',expectedEmail:GENERAL_EMAIL};
+ assert.equal((await h.request('personal-agenda',{method:'POST',body})).status,401);
+ h.store.personalAgenda=async params=>{
+  assert.deepEqual(params,{p_email:email,p_operation:'members'});
+  return {members:[email,'grupo@escola.pr.gov.br']};
+ };
+ const result=await h.request('personal-agenda',{method:'POST',body,cookie:sessionCookie(login)});
+ assert.deepEqual(result.json(),{email,members:[email,'grupo@escola.pr.gov.br']});
+});
+
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{
  const h=harness();
  h.setEmail('pessoa@escola.pr.gov.br');

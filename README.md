@@ -626,3 +626,11 @@ Em **Editar compromisso**, **Transformar em lembrete** converte o mesmo registro
 No celular, o navegador lembra se a agenda estava aberta. **Retornar** volta à tela anterior e limpa essa preferência. **Sair** guarda a indicação de reabertura e mostra as frases **Você saiu do aplicativo!** e **Pode fechar essa tela.**. Na próxima abertura pelo ícone, o FAROL reabre a agenda com a mesma verificação da conexão Pessoal, mesmo se o endereço salvo no atalho apontar para outro módulo.
 
 Antes de publicar, executar a versão atual de `database/personal-agenda.sql` no Supabase exclusivo do FAROL GE, inclusive se a agenda já estiver instalada. O SQL acrescenta a conversão em lembrete. Publicar com a Política de Privacidade revisão 56 e as variáveis atuais. Na Vercel, conferir a conversão de um compromisso e a consulta de Datas após converter um recorrente. Se o OAuth estiver em modo de teste, o Google aplica a lista de usuários de teste. [Identidade Google](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) · [Funções de banco do Supabase](https://supabase.com/docs/guides/database/functions)
+
+## BÔNUS — Finanças
+
+**BÔNUS: finanças** fica abaixo de **BÔNUS: agenda pessoal**. A tela usa a conexão Pessoal e o mesmo grupo da Agenda Pessoal. **Compartilhamento** abre a mesma janela nos dois bônus e atualiza a lista em ambos. **Retornar** volta à tela do FAROL GE e **Sair** guarda o bônus aberto para reabrir pelo ícone.
+
+Finanças tem uma visão única do grupo, sem seletor de responsável. Nesta etapa, a tela permite conectar a conta e administrar o grupo. O cadastro e a consulta de lançamentos financeiros ficam para a definição do planejamento e da execução financeira.
+
+Usar o Supabase, os escopos de identidade e as variáveis existentes. A entrega dispensa uma nova migração. Publicar com a política de privacidade revisão 57. Na Vercel, conferir a abertura da tela, o compartilhamento acessível pelos dois bônus e a reabertura no celular.

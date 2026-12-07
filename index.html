@@ -10,7 +10,7 @@
   <link rel="icon" href="arte/farol-ge-simbolo-quadrado.png">
   <link rel="apple-touch-icon" href="/arte/farol-ge-simbolo-quadrado.png">
   <meta name="apple-mobile-web-app-title" content="FAROL GE">
-  <link rel="stylesheet" href="styles.css?v=20261203-agenda-recurrence-dates">
+  <link rel="stylesheet" href="styles.css?v=20261207-bonus-financas">
   <script src="network.js?v=20261118-log1" defer></script>
   <script src="config.js?v=20261117-25" defer></script>
   <script src="demands.js?v=20261126-arquivo2" defer></script>
@@ -26,8 +26,8 @@
   <script src="temporary-access.js?v=20261119-settings2" defer></script>
   <script src="archive-inbox.js?v=20261126-arquivo2" defer></script>
   <script src="active-search.js?v=20261126-student-rows" defer></script>
-  <script src="agenda.js?v=20261207-agenda-convert-reminder" defer></script>
-  <script src="app.js?v=20261130-agenda-exit-message" defer></script>
+  <script src="agenda.js?v=20261207-bonus-financas" defer></script>
+  <script src="app.js?v=20261207-bonus-financas" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -38,7 +38,10 @@
       <button id="network-refresh" type="button">Atualizar IP</button>
     </div>
     <div class="agenda-shortcuts">
-      <button id="agenda-bonus" class="button primary" type="button" aria-pressed="false"><strong>BÔNUS:</strong><br>agenda pessoal</button>
+      <div class="bonus-links">
+        <button id="agenda-bonus" class="button primary" type="button" aria-pressed="false"><strong>BÔNUS:</strong><br>agenda pessoal</button>
+        <button id="finance-bonus" class="button primary" type="button" aria-pressed="false"><strong>BÔNUS:</strong><br>finanças</button>
+      </div>
       <div id="agenda-actions" hidden>
         <button id="agenda-sharing-open" class="button primary" type="button" aria-haspopup="dialog" aria-controls="agenda-sharing" hidden>Compartilhamento</button>
         <div class="agenda-exit-actions">
@@ -74,6 +77,28 @@
     <h1 id="agenda-exit-title">Você saiu do aplicativo!</h1>
     <p id="agenda-exit-description">Pode fechar essa tela.</p>
   </section>
+  <dialog id="agenda-sharing" aria-labelledby="agenda-sharing-title">
+    <h2 id="agenda-sharing-title">Compartilhamento</h2>
+    <p>O mesmo grupo é usado na Agenda Pessoal e em Finanças. Confira o endereço antes de adicionar.</p>
+    <ul id="agenda-members" aria-label="E-mails do grupo"></ul>
+    <form id="agenda-member-form">
+      <div class="agenda-fields">
+        <label class="field">Início do e-mail
+          <input class="form-control" name="local" required maxlength="64" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_.+\-]+">
+        </label>
+        <label class="field">Domínio
+          <select class="form-control" name="domain" required>
+            <option value="" selected disabled>Selecione</option>
+            <option>@escola.pr.gov.br</option>
+            <option>@gmail.com</option>
+          </select>
+        </label>
+      </div>
+      <button class="button primary" type="submit" disabled>Adicionar e-mail</button>
+    </form>
+    <p id="agenda-member-feedback" role="status"></p>
+    <form method="dialog"><button class="button">Fechar</button></form>
+  </dialog>
   <dialog id="temporary-dialog" aria-labelledby="temporary-title">
     <h2 id="temporary-title">Quem é você?</h2>
     <p id="temporary-person" hidden></p>

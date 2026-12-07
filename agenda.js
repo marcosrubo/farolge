@@ -31,6 +31,87 @@
     temporary_active:'Encerre a Conexão temporária e conecte sua conta Google na Pessoal.'
   };
   let view=null,knownEmail;
+  const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
+  const connectionErrors=['login_required','account_changed','temporary_active'];
+  const cancelled=()=>new DOMException('Consulta cancelada','AbortError');
+
+  async function requestAgenda(operation,email,signal,fields={}){
+    const response=await fetch('/api/google/personal-agenda',{
+      method:'POST',credentials:'same-origin',cache:'no-store',signal,
+      headers:{'Content-Type':'application/json','X-Farol-Request':'1'},
+      body:JSON.stringify({operation,expectedEmail:email,...fields})
+    });
+    const result=await response.json();
+    if(signal.aborted)throw cancelled();
+    if(!response.ok)throw new Error(result.error||'agenda_unavailable');
+    return result;
+  }
+
+  function mountSharing(shortcut,api,getEmail,onMembers=()=>{}){
+    const dialog=document.querySelector('#agenda-sharing'),form=document.querySelector('#agenda-member-form');
+    const members=document.querySelector('#agenda-members'),feedback=document.querySelector('#agenda-member-feedback');
+    const add=form.querySelector('button'),close=dialog.querySelector('form[method="dialog"] button');
+    const listeners=new AbortController();
+    let version=0;
+
+    function reset(){
+      version++;
+      if(dialog.open)dialog.close();
+      form.reset();
+      members.replaceChildren();
+      close.disabled=false;
+      add.disabled=true;
+    }
+
+    function renderMembers(addresses){
+      onMembers(addresses);
+      members.replaceChildren();
+      for(const address of addresses){
+        const item=document.createElement('li');
+        item.textContent=address+(address===getEmail()?' (você)':'');
+        members.append(item);
+      }
+    }
+
+    shortcut.addEventListener('click',async()=>{
+      reset();
+      const request=version;
+      feedback.textContent='Carregando o grupo…';
+      dialog.showModal();
+      try{
+        const result=await api('members');
+        if(request!==version||!dialog.open)return;
+        renderMembers(result.members);
+        feedback.textContent='';
+      }catch(error){
+        if(request===version&&error.name!=='AbortError')feedback.textContent=errorMessage(error);
+      }finally{
+        if(request===version)add.disabled=false;
+      }
+    },{signal:listeners.signal});
+
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(add.disabled)return;
+      const request=version;
+      add.disabled=close.disabled=true;
+      feedback.textContent='Salvando…';
+      try{
+        const member=form.elements.local.value+form.elements.domain.value;
+        const result=await api('add-member',{member});
+        if(request!==version)return;
+        renderMembers(result.members);
+        form.reset();
+        feedback.textContent='Relação do grupo atualizada.';
+      }catch(error){
+        if(request===version&&error.name!=='AbortError')feedback.textContent=errorMessage(error);
+      }finally{
+        if(request===version)add.disabled=close.disabled=false;
+      }
+    },{signal:listeners.signal});
+    dialog.addEventListener('cancel',event=>{if(close.disabled)event.preventDefault();},{signal:listeners.signal});
+    return {reset,unmount(){listeners.abort();shortcut.hidden=true;}};
+  }
 
   function connectionChanged(email,force=false){
     if(!force&&knownEmail===email&&(!view?.email||view.email===email))return;
@@ -40,7 +121,7 @@
 
   function unmount(){
     view?.cancel();
-    view?.removeSharingShortcut();
+    view?.unmountSharing();
     view=null;
   }
 
@@ -76,28 +157,6 @@
           <button class="button" type="button" data-agenda-next>Próxima página</button>
         </div>
       </div>
-      <dialog id="agenda-sharing" aria-labelledby="agenda-sharing-title">
-        <h2 id="agenda-sharing-title">Compartilhamento</h2>
-        <p>Todos os membros podem ver e editar os compromissos. Confira o endereço antes de adicionar.</p>
-        <ul id="agenda-members" aria-label="E-mails do grupo"></ul>
-        <form id="agenda-member-form">
-          <div class="agenda-fields">
-            <label class="field">Início do e-mail
-              <input class="form-control" name="local" required maxlength="64" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_.+\\-]+">
-            </label>
-            <label class="field">Domínio
-              <select class="form-control" name="domain" required>
-                <option value="" selected disabled>Selecione</option>
-                <option>@escola.pr.gov.br</option>
-                <option>@gmail.com</option>
-              </select>
-            </label>
-          </div>
-          <button class="button primary" type="submit" disabled>Adicionar e-mail</button>
-        </form>
-        <p id="agenda-member-feedback" role="status"></p>
-        <form method="dialog"><button class="button">Fechar</button></form>
-      </dialog>
       <dialog id="agenda-edit" aria-labelledby="agenda-edit-title">
         <h2 id="agenda-edit-title" tabindex="-1" autofocus></h2>
         <form id="agenda-edit-form">
@@ -163,50 +222,42 @@
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
     const pages=find('.agenda-pages'),previous=find('[data-agenda-previous]'),next=find('[data-agenda-next]');
-    const sharing=find('#agenda-sharing'),memberForm=find('#agenda-member-form'),memberFeedback=find('#agenda-member-feedback');
-    const members=find('#agenda-members'),addMember=find('#agenda-member-form button');
     const edit=find('#agenda-edit'),editForm=find('#agenda-edit-form'),editFeedback=find('#agenda-edit-feedback');
     const editTitle=find('#agenda-edit-title');
     const save=find('#agenda-edit-form button[type="submit"]');
     const convert=find('[data-agenda-convert]');
-    const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
     const datesDialog=find('#agenda-dates'),datesList=find('#agenda-dates-list'),datesFeedback=find('#agenda-dates-feedback');
     const datesPrevious=find('#agenda-dates-previous'),datesNext=find('#agenda-dates-next'),datesClose=find('#agenda-dates-close');
     const {date,time,recurring,recurrence,recurrenceValue,recurrenceStart,status:editStatus,owner:editOwner}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
-    const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
+    const sharing=mountSharing(sharingShortcut,api,()=>email,updateGroupMembers);
 
     async function api(operation,fields={}){
-      const version=generation;
-      const response=await fetch('/api/google/personal-agenda',{
-        method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
-        headers:{'Content-Type':'application/json','X-Farol-Request':'1'},
-        body:JSON.stringify({operation,expectedEmail:email,...fields})
-      });
-      const result=await response.json();
-      if(version!==generation)throw new DOMException('Consulta cancelada','AbortError');
-      if(!response.ok){
-        if(['login_required','account_changed','temporary_active'].includes(result.error)){
+      const signal=controller.signal;
+      try{
+        return await requestAgenda(operation,email,signal,fields);
+      }catch(error){
+        if(signal.aborted)throw cancelled();
+        if(connectionErrors.includes(error.message)){
           reset(null);
-          if(result.error==='temporary_active'){
+          if(error.message==='temporary_active'){
             access.hidden=true;
             feedback.textContent=messages.temporary_active;
-          }else if(result.error==='account_changed'){
+          }else if(error.message==='account_changed'){
             load(0);
           }
-          throw new DOMException('Conexão alterada','AbortError');
+          throw cancelled();
         }
-        throw new Error(result.error||'agenda_unavailable');
+        throw error;
       }
-      return result;
     }
 
     function cancel(){
       generation++;
       controller.abort();
       pendingChanges.clear();
-      if(sharing.open)sharing.close();
+      sharing.reset();
       if(edit.open)edit.close();
       if(datesDialog.open)datesDialog.close();
     }
@@ -218,9 +269,7 @@
       offset=0;
       updateGroupMembers([]);
       list.replaceChildren();
-      members.replaceChildren();
       editForm.reset();
-      memberForm.reset();
       find(`input[name="agenda-filter"][value="${initialFilter}"]`).checked=true;
       newEntry.textContent='Novo compromisso';
       sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
@@ -440,16 +489,6 @@
       fillOwners(ownerFilter,groupMembers.includes(ownerFilter.value)?ownerFilter.value:groupOwner);
     }
 
-    function renderMembers(addresses){
-      updateGroupMembers(addresses);
-      members.replaceChildren();
-      for(const address of addresses){
-        const item=document.createElement('li');
-        item.textContent=address+(address===email?' (você)':'');
-        members.append(item);
-      }
-    }
-
     function updateRecurrenceValue(value=''){
       const schedule=schedules[recurrence.value];
       find('#agenda-recurrence-value-field').hidden=!schedule;
@@ -503,23 +542,6 @@
       editTitle.focus({preventScroll:true});
     }
 
-    async function openSharing(){
-      const session=generation;
-      memberForm.reset();
-      members.replaceChildren();
-      addMember.disabled=true;
-      memberFeedback.textContent='Carregando o grupo…';
-      sharing.showModal();
-      try {
-        const result=await api('members');
-        renderMembers(result.members);
-        memberFeedback.textContent='';
-      }catch(error){
-        if(error.name!=='AbortError')memberFeedback.textContent=errorMessage(error);
-      }finally{
-        if(session===generation)addMember.disabled=false;
-      }
-    }
     find('[data-agenda-connect]').addEventListener('click',openConnection);
     newEntry.addEventListener('click',()=>openEdit(null));
     recurring.addEventListener('change',()=>{
@@ -527,33 +549,12 @@
       if(recurring.checked)recurrence.focus();
     });
     recurrence.addEventListener('change',()=>updateRecurrenceValue());
-    sharingShortcut.addEventListener('click',openSharing);
     closeEdit.addEventListener('click',()=>edit.close());
     datesClose.addEventListener('click',()=>datesDialog.close());
     datesPrevious.addEventListener('click',()=>loadDates(datesOffset-datesPageSize));
     datesNext.addEventListener('click',()=>loadDates(datesOffset+datesPageSize));
     datesDialog.addEventListener('cancel',event=>{if(datesSaving)event.preventDefault();});
-    sharing.addEventListener('cancel',event=>{if(closeSharing.disabled)event.preventDefault();});
     edit.addEventListener('cancel',event=>{if(closeEdit.disabled)event.preventDefault();});
-
-    memberForm.addEventListener('submit',async event=>{
-      event.preventDefault();
-      if(addMember.disabled)return;
-      const session=generation;
-      addMember.disabled=closeSharing.disabled=true;
-      memberFeedback.textContent='Salvando…';
-      try{
-        const member=memberForm.elements.local.value+memberForm.elements.domain.value;
-        renderMembers((await api('add-member',{member})).members);
-        memberForm.reset();
-        memberFeedback.textContent='Relação do grupo atualizada.';
-      }catch(error){
-        if(error.name!=='AbortError')memberFeedback.textContent=errorMessage(error);
-      }finally{
-        closeSharing.disabled=false;
-        if(session===generation)addMember.disabled=false;
-      }
-    });
 
     async function saveEntry(converting=false){
       if(save.disabled)return;
@@ -605,12 +606,71 @@
     ownerFilter.addEventListener('change',applyFilters);
     previous.addEventListener('click',()=>load(offset-pageSize));
     next.addEventListener('click',()=>load(offset+pageSize));
-    view={cancel,reset,removeSharingShortcut(){
-      sharingShortcut.removeEventListener('click',openSharing);
-      sharingShortcut.hidden=true;
-    },get email(){return email;}};
+    view={cancel,reset,unmountSharing:sharing.unmount,get email(){return email;}};
     load(0);
   }
 
-  window.FarolAgenda={mount,unmount,connectionChanged};
+  function mountFinance(root,openConnection,sharingShortcut){
+    let controller=new AbortController(),email=null;
+    root.innerHTML=`
+      <h1 id="agenda-title">Finanças</h1>
+      <p id="finance-feedback" role="status"></p>
+      <button id="finance-connect" class="button primary" type="button" hidden>Conectar conta Pessoal</button>
+      <p id="finance-content" hidden>Planejamento e execução financeira do grupo. O cadastro de lançamentos está em desenvolvimento.</p>`;
+    const feedback=root.querySelector('#finance-feedback'),content=root.querySelector('#finance-content');
+    const connect=root.querySelector('#finance-connect');
+    const sharing=mountSharing(sharingShortcut,api,()=>email);
+
+    function cancel(){
+      controller.abort();
+      sharing.reset();
+    }
+
+    function reset(activeEmail){
+      cancel();
+      controller=new AbortController();
+      email=null;
+      sharingShortcut.hidden=content.hidden=true;
+      connect.hidden=activeEmail!==null;
+      feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar as Finanças.':'';
+      if(activeEmail)load();
+    }
+
+    async function api(operation,fields={}){
+      const signal=controller.signal;
+      try{
+        return await requestAgenda(operation,email,signal,fields);
+      }catch(error){
+        if(signal.aborted)throw cancelled();
+        if(connectionErrors.includes(error.message)){
+          reset(null);
+          if(error.message==='temporary_active'){
+            connect.hidden=true;
+            feedback.textContent=messages.temporary_active;
+          }else if(error.message==='account_changed')load();
+          throw cancelled();
+        }
+        throw error;
+      }
+    }
+
+    async function load(){
+      feedback.textContent='Carregando o grupo…';
+      try{
+        const result=await api('group');
+        knownEmail=email=result.email;
+        connect.hidden=true;
+        sharingShortcut.hidden=content.hidden=false;
+        feedback.textContent='';
+      }catch(error){
+        if(error.name!=='AbortError')feedback.textContent=errorMessage(error);
+      }
+    }
+
+    connect.addEventListener('click',openConnection);
+    view={cancel,reset,unmountSharing:sharing.unmount,get email(){return email;}};
+    load();
+  }
+
+  window.FarolAgenda={mount,mountFinance,unmount,connectionChanged};
 })();

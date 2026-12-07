@@ -68,6 +68,37 @@ test('celular reabre a última Agenda Pessoal e Retornar encerra essa preferênc
  first.window.listeners.hashchange();
  assert.equal(ui(undefined,'',mobile,'#radar').context.location.hash,'#radar');
 });
+test('Finanças usa os atalhos do bônus, volta à tela anterior e reabre após Sair',async()=>{
+ const data=new Map(),mounts=[];
+ const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const phone={localStorage,matchMedia:query=>({matches:query.includes('max-width')}),
+  FarolAgenda:{unmount(){},connectionChanged(){},mountFinance(...args){mounts.push(args);}}};
+ const status={configured:true,connections:{general:null,personal:null}};
+ const h=ui(status,'',phone);
+ await settle();
+ assert.equal(h.get('#finance-bonus').hidden,false);
+ h.get('#finance-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ assert.equal(h.get('#breadcrumb-title').textContent,'Finanças');
+ assert.equal(h.get('#agenda-bonus').hidden,true);
+ assert.equal(h.get('#finance-bonus').attributes['aria-pressed'],'true');
+ assert.equal(h.get('#agenda-actions').hidden,false);
+ assert.deepEqual([mounts[0][0],mounts[0][2]],[h.get('#finance-board'),h.get('#agenda-sharing-open')]);
+ mounts[0][1]();
+ await h.get('#email-connection-continue').listeners.click();
+ assert.deepEqual(JSON.parse(h.requests.find(r=>r.url.endsWith('/start')).opts.body),{
+  type:'personal',route:'financas',agendaOnly:true
+ });
+ h.get('#agenda-return').listeners.click();
+ h.window.listeners.hashchange();
+ assert.equal(h.context.location.hash,'#radar');
+ assert.equal(data.size,0);
+ h.get('#finance-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ h.get('#agenda-exit').listeners.click();
+ assert.equal(h.get('#agenda-exit-notice').hidden,false);
+ assert.equal(ui(status,'',phone,'').context.location.hash,'#financas');
+});
 test('Sair mostra apenas a mensagem e guarda a reabertura da agenda',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};

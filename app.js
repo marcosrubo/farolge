@@ -28,6 +28,9 @@ let agendaReturnHash='';
 let agendaExited=false;
 let agendaExitBackgrounded=false;
 const agendaHash='#agenda-pessoal';
+const financeHash='#financas';
+const isBonusRoute=hash=>hash===agendaHash||hash===financeHash;
+let bonusExitHash=agendaHash;
 const agendaRouteKey='farol-reabrir-agenda';
 let allowedModules=new Set(['bi-seed']),temporaryUser=null,moduleUserKey=null,overviewSelected=false,activeSearchConsultOnly=false;
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -109,22 +112,29 @@ function render(){
   const analysis=route==='analise-faltas';
   const activeSearch=route==='busca-ativa';
   const agenda=route==='agenda-pessoal';
-  document.querySelector('html').setAttribute('data-agenda-open',String(agenda));
-  document.querySelector('#agenda-bonus').setAttribute('aria-pressed',String(agenda));
-  document.querySelector('#agenda-actions').hidden=!agenda;
+  const finance=route==='financas',bonus=agenda||finance;
+  document.querySelector('html').setAttribute('data-agenda-open',String(bonus));
+  const agendaButton=document.querySelector('#agenda-bonus'),financeButton=document.querySelector('#finance-bonus');
+  agendaButton.setAttribute('aria-pressed',String(agenda));
+  financeButton.setAttribute('aria-pressed',String(finance));
+  agendaButton.hidden=finance;
+  financeButton.hidden=agenda;
+  document.querySelector('#agenda-actions').hidden=!bonus;
   const requested=modules.find(item=>item.id===(analysis||activeSearch?'radar':route));
   const enabled=requested&&(allowedModules.has(requested.id)||(activeSearch&&activeSearchConsultOnly));
   const waitingForOverview=enabled&&requested.id==='inicio'&&!overviewSelected;
   const selected=enabled&&!waitingForOverview?requested:!requested&&allowedModules.has('bi-seed')?modules.find(item=>item.id==='bi-seed'):null;
-  const title=agenda?'Agenda Pessoal':analysis?'Radar / Análise de faltas':activeSearch?'Radar / Busca ATIVA':(selected||requested)?.label||'Meu espaço';
+  const title=agenda?'Agenda Pessoal':finance?'Finanças':analysis?'Radar / Análise de faltas':activeSearch?'Radar / Busca ATIVA':(selected||requested)?.label||'Meu espaço';
   document.title='FAROL GE · '+title;
   document.querySelector('#breadcrumb-title').textContent=title;
-  document.querySelector('#navigation').innerHTML=modules.map(item=>`${item.id==='arquivo-morto'?'<div class="nav-divider"></div>':''}<a class="nav-link ${!agenda&&item===selected?'active':''}" href="#${item.id}" ${!agenda&&item===selected?'aria-current="page"':''}>${icon(item.icon)}<span>${item.label}</span></a>`).join('');
+  document.querySelector('#navigation').innerHTML=modules.map(item=>`${item.id==='arquivo-morto'?'<div class="nav-divider"></div>':''}<a class="nav-link ${!bonus&&item===selected?'active':''}" href="#${item.id}" ${!bonus&&item===selected?'aria-current="page"':''}>${icon(item.icon)}<span>${item.label}</span></a>`).join('');
   const main=document.querySelector('#main');
-  if(agenda){
+  if(bonus){
     main.classList.toggle('radar-workspace',false);
-    main.innerHTML='<section class="demands-workspace agenda-workspace" id="agenda-board" aria-labelledby="agenda-title"></section>';
-    window.FarolAgenda?.mount(document.querySelector('#agenda-board'),window.FarolOpenAgendaConnection,document.querySelector('#agenda-sharing-open'));
+    const board=finance?'finance-board':'agenda-board';
+    main.innerHTML=`<section class="demands-workspace agenda-workspace" id="${board}" aria-labelledby="agenda-title"></section>`;
+    const mount=finance?window.FarolAgenda?.mountFinance:window.FarolAgenda?.mount;
+    mount?.(document.querySelector('#'+board),window.FarolOpenAgendaConnection,document.querySelector('#agenda-sharing-open'));
     return;
   }
   if(!selected){
@@ -155,7 +165,7 @@ const connectionMessages={
   access_setup_required:'O controle de acesso precisa ser preparado no Supabase do FAROL GE.',
   access_unavailable:'Não foi possível verificar a autorização de acesso. Tente novamente mais tarde.',
   connected:'Conexão e permissões confirmadas pelo Google.',
-  agenda_connected:'Conta Pessoal conectada para a Agenda Pessoal.',
+  agenda_connected:'Conta Pessoal conectada para a Agenda Pessoal e Finanças.',
   partial:'Conta conectada. Algumas permissões ou a preparação das labels precisam de atenção. Confira a situação da conexão e revise a autorização para tentar novamente.',
   login_required:'Conecte novamente esta conta Google para continuar.',
   cancelled:'Autorização cancelada. Nenhuma conexão foi substituída.',
@@ -252,7 +262,7 @@ function setupEmailConnections(){
   }
   function showAvailability(){
     availability.textContent=configured
-      ?agendaOnly?'No Google, escolha a conta que deseja usar na Agenda Pessoal.':'No Google, escolha a conta que deseja conectar e confira as permissões de Gmail e Drive.'
+      ?agendaOnly?'No Google, escolha a conta que deseja usar nos bônus.':'No Google, escolha a conta que deseja conectar e confira as permissões de Gmail e Drive.'
       :connectionMessages.not_configured;
     continueButton.hidden=!configured;
   }
@@ -298,7 +308,7 @@ function setupEmailConnections(){
         const email=connection?.email;
         const connected=Boolean(configured && typeof email==='string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
         const status=document.querySelector('#email-'+type+'-status');
-        status.textContent=connected?connection.agendaOnly?`${email} · Agenda Pessoal`:`${email} · Gmail: ${connection.gmail?'autorizado':'não autorizado'} · Drive: ${connection.drive?'autorizado':'não autorizado'}`:(result.errors?.[type]==='access_denied'?'Acesso não autorizado':['unavailable','access_unavailable','access_setup_required'].includes(result.errors?.[type])?'Conexão não verificada':'NÃO conectado');
+        status.textContent=connected?connection.agendaOnly?`${email} · Agenda Pessoal e Finanças`:`${email} · Gmail: ${connection.gmail?'autorizado':'não autorizado'} · Drive: ${connection.drive?'autorizado':'não autorizado'}`:(result.errors?.[type]==='access_denied'?'Acesso não autorizado':['unavailable','access_unavailable','access_setup_required'].includes(result.errors?.[type])?'Conexão não verificada':'NÃO conectado');
         if(connected&&type==='general')status.textContent+=' · Nomes no Drive: '+(connection.driveMetadata?'autorizado':'revisar autorização')+' · Leitura de PDFs: '+(connection.driveRead?'autorizada':'revisar autorização');
         if(connected&&!connection.agendaOnly) {
           const profile=type==='general'?result.generalUser:result.institutionalUser;
@@ -356,7 +366,7 @@ function setupEmailConnections(){
     document.querySelector('#email-drive-metadata').hidden=!isGeneral;
     document.querySelector('#email-connection-title').textContent=isGeneral?'Conectar conta geral da escola':'Conectar conta pessoal';
     document.querySelector('#email-connection-description').textContent=agendaOnly
-      ?'Use sua conta Google @escola.pr.gov.br ou @gmail.com. Para a Agenda Pessoal, o FAROL verifica apenas sua identidade.'
+      ?'Use sua conta Google @escola.pr.gov.br ou @gmail.com. Para a Agenda Pessoal e Finanças, o FAROL verifica apenas sua identidade.'
       :isGeneral?'Use uma Conta Google institucional @escola.pr.gov.br ou marcos.rubo@gmail.com.'
         :'Use sua conta institucional @escola.pr.gov.br ou marcos.rubo@gmail.com para os módulos escolares. Para usar qualquer conta @gmail.com na Agenda Pessoal, escolha BÔNUS: agenda pessoal.';
     showAvailability();
@@ -425,10 +435,10 @@ function agendaInstalled(){
     || window.matchMedia?.('(display-mode: standalone), (display-mode: fullscreen)').matches===true;
 }
 
-function restoreAgendaRoute(){
-  if(location.hash===agendaHash)return;
+function restoreAgendaRoute(target){
+  if(location.hash===target)return;
   agendaReturnHash=location.hash;
-  window.history.replaceState(window.history.state,'',location.pathname+location.search+agendaHash);
+  window.history.replaceState(window.history.state,'',location.pathname+location.search+target);
 }
 
 function rememberAgendaRoute({restore=false,exit=false}={}){
@@ -437,18 +447,19 @@ function rememberAgendaRoute({restore=false,exit=false}={}){
   try {
     const storage=window.localStorage;
     if(exit){
-      storage.setItem(agendaRouteKey,'sair');
+      storage.setItem(agendaRouteKey,location.hash===financeHash?'financas-sair':'sair');
       return;
     }
     const saved=storage.getItem(agendaRouteKey);
     const fromConnection=new URLSearchParams(location.search).has('connection');
-    const reopenFromExit=saved==='sair'&&(!location.hash||mobile||installed);
-    const reopenLastScreen=saved==='1'&&(installed||mobile&&!location.hash);
+    const explicitExit=saved==='sair'||saved==='financas-sair';
+    const reopenFromExit=explicitExit&&(!location.hash||mobile||installed);
+    const reopenLastScreen=(saved==='1'||saved==='financas')&&(installed||mobile&&!location.hash);
     if(restore&&!fromConnection&&(reopenFromExit||reopenLastScreen)){
-      restoreAgendaRoute();
+      restoreAgendaRoute(saved==='financas'||saved==='financas-sair'?financeHash:agendaHash);
     }
-    if(location.hash===agendaHash&&(mobile||installed))storage.setItem(agendaRouteKey,'1');
-    else if(mobile||installed||saved==='sair')storage.removeItem(agendaRouteKey);
+    if(isBonusRoute(location.hash)&&(mobile||installed))storage.setItem(agendaRouteKey,location.hash===financeHash?'financas':'1');
+    else if(mobile||installed||explicitExit)storage.removeItem(agendaRouteKey);
   }catch{
     // A navegação continua disponível quando o navegador bloqueia o armazenamento.
   }
@@ -492,6 +503,7 @@ function returnFromAgenda(){
 document.querySelector('#agenda-return').addEventListener('click',returnFromAgenda);
 document.querySelector('#agenda-exit').addEventListener('click',()=>{
   rememberAgendaRoute({exit:true});
+  bonusExitHash=location.hash;
   agendaExited=true;
   agendaExitBackgrounded=false;
   render();
@@ -500,7 +512,7 @@ document.querySelector('#agenda-exit').addEventListener('click',()=>{
 function resumeAgenda(){
   agendaExited=false;
   agendaExitBackgrounded=false;
-  restoreAgendaRoute();
+  restoreAgendaRoute(bonusExitHash);
   rememberAgendaRoute();
   render();
   document.querySelector('#main').focus({preventScroll:true});
@@ -511,12 +523,13 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden)agendaExitBackgrounded=true;
   else if(agendaExitBackgrounded)resumeAgenda();
 });
-document.querySelector('#agenda-bonus').addEventListener('click',()=>{
-  if(location.hash===agendaHash){
-    returnFromAgenda();
-  }else{
-    agendaReturnHash=location.hash;
-    location.hash=agendaHash;
-  }
-});
+for(const [id,hash] of [['agenda-bonus',agendaHash],['finance-bonus',financeHash]]){
+  document.querySelector('#'+id).addEventListener('click',()=>{
+    if(location.hash===hash)returnFromAgenda();
+    else{
+      if(!isBonusRoute(location.hash))agendaReturnHash=location.hash;
+      location.hash=hash;
+    }
+  });
+}
 render();

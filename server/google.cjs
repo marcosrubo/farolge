@@ -31,7 +31,8 @@ const DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 const DRIVE_METADATA_SCOPE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
 const SCHOOL_DOMAIN='escola.pr.gov.br';
 const SCOPES = ['openid','email','profile',READ_SCOPE,DRIVE_SCOPE];
-const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','inspetores-monitores','manutencao-sistema','configuracoes','agenda-pessoal']);
+const BONUS_ROUTES = new Set(['agenda-pessoal','financas']);
+const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','inspetores-monitores','manutencao-sistema','configuracoes',...BONUS_ROUTES]);
 const TYPES = ['general','personal'];
 const personalActions=new Set(['board','thread','demand','inbox','classified','classify','personal-archive','archived','personal-restore','personal-archive-next']);
 const driveReadActions=new Set(['student-import','attendance-import']);
@@ -610,7 +611,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       }
       if(action==='start') {
         const type=body.type;
-        const agendaOnly=type==='personal'&&body.agendaOnly===true&&body.route==='agenda-pessoal';
+        const agendaOnly=type==='personal'&&body.agendaOnly===true&&BONUS_ROUTES.has(body.route);
         await store.cleanup();
         const state=`${type}.${random()}`,binding=random(),nonce=random();
         const client=clientFactory(config),{codeVerifier,codeChallenge}=await client.generateCodeVerifierAsync();

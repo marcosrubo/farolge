@@ -59,6 +59,7 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
 async function handleAgenda({body,store,email}){
   const {operation,expectedEmail}=body;
   const params={p_email:email,p_operation:operation};
+  if(operation==='group')return {...await store.personalAgenda({...params,p_operation:'members'}),email};
   const listing=operation==='list'||operation==='list-with-reminders';
   if(!listing&&expectedEmail!==email)throw fail('account_changed',409);
   if(listing){
