@@ -211,7 +211,7 @@ begin
     if not v_listing then return jsonb_build_object('members', v_members); end if;
   end if;
 
-  if (v_listing or v_reminder or p_operation in ('create', 'edit')) and p_owner is not null and p_owner <> 'group'
+  if (v_listing or v_reminder or p_operation in ('create', 'edit', 'convert-reminder')) and p_owner is not null and p_owner <> 'group'
     and not exists (select 1 from public."GruposAgendaPessoal" where grupo = v_group and email = p_owner) then
     return jsonb_build_object('error', 'agenda_owner_outside_group');
   end if;
@@ -232,12 +232,38 @@ begin
     return jsonb_build_object('saved', true);
   end if;
 
+  if p_operation = 'convert-reminder' then
+    update public."CompromissosAgendaPessoal"
+      set lembrete = true, "Data" = null, "Hora" = null,
+        recorrencia = null, recorrencia_valor = null, recorrencia_inicio = null,
+        "Descrição" = p_description,
+        "Status" = case when "Status" in ('Realizado', 'Arquivado') then "Status" else 'Agendado' end,
+        responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
+        compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end,
+        revisao = revisao + 1
+      where id = p_id and "Grupo" = v_group and revisao = p_revision and not lembrete;
+    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    return jsonb_build_object('saved', true);
+  end if;
+
   v_now := date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo');
 
   if p_operation in ('recurrence-dates', 'recurrence-status') then
     select * into v_item from public."CompromissosAgendaPessoal"
-      where id = p_id and "Grupo" = v_group and recorrencia_inicio is not null for update;
+      where id = p_id and "Grupo" = v_group and (recorrencia_inicio is not null or
+        (p_operation = 'recurrence-dates' and lembrete)) for update;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+
+    if v_item.lembrete then
+      select coalesce(jsonb_agg(jsonb_build_object('date', data_prevista, 'done', realizado,
+        'previousSchedule', true) order by data_prevista), '[]'::jsonb) into v_entries
+      from (
+        select data_prevista, realizado from public."DatasRecorrentesAgendaPessoal"
+        where compromisso = p_id order by data_prevista limit 21 offset p_offset
+      ) datas;
+      return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
+        'readOnly', true, 'revision', v_item.revisao);
+    end if;
 
     if p_operation = 'recurrence-status' then
       if v_item."Status" = 'Arquivado' or v_item.revisao <> p_revision or p_done is null then
@@ -362,7 +388,10 @@ begin
       'description', descricao, 'status', status, 'revision', revisao,
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
-      'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete)
+      'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
+      'hasRecurrenceHistory', lembrete and exists (
+        select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
+      ))
       order by ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (

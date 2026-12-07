@@ -612,6 +612,11 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...reminder,operation:'edit-reminder',revision:2,owner:'group'})).status,200);
  assert.equal(calls.at(-1).p_revision,2);
  assert.equal(calls.at(-1).p_owner,'group');
+ const conversion={operation:'convert-reminder',id,expectedEmail:email,revision:2,description:'Passar no mercado',owner};
+ assert.equal((await agenda(conversion)).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'convert-reminder',p_id:id,p_revision:2,p_owner:owner});
+ assert.equal((await agenda({...conversion,date:'2026-12-07'})).json().error,'invalid_agenda_reminder');
+ assert.equal((await agenda({...conversion,revision:undefined})).status,400);
 });
 
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{

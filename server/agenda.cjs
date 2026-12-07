@@ -45,7 +45,7 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
         }
         throw fail('agenda_unavailable',503);
       }
-      if(result?.error==='invalid_agenda'&&['list-with-reminders','create-reminder','edit-reminder','recurrence-dates','recurrence-status'].includes(params.p_operation))
+      if(result?.error==='invalid_agenda'&&['list-with-reminders','create-reminder','edit-reminder','convert-reminder','recurrence-dates','recurrence-status'].includes(params.p_operation))
         throw fail('agenda_setup_required',503);
       if(result?.error)throw fail(result.error,409);
       if(result?.entries){
@@ -74,7 +74,7 @@ async function handleAgenda({body,store,email}){
       throw fail('invalid_agenda_email',400);
     return store.personalAgenda({...params,p_member:member});
   }
-  const reminder=operation==='create-reminder'||operation==='edit-reminder';
+  const reminder=['create-reminder','edit-reminder','convert-reminder'].includes(operation);
   const creating=operation==='create'||operation==='create-reminder';
   if(operation==='recurrence-dates'||operation==='recurrence-status'){
     const {id,offset=0,date,done,revision}=body;

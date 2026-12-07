@@ -140,6 +140,7 @@
           <p id="agenda-edit-feedback" role="status"></p>
           <div class="button-row">
             <button class="button primary" type="submit">Salvar compromisso</button>
+            <button class="button" type="button" data-agenda-convert hidden>Transformar em lembrete</button>
             <button class="button" type="button" data-agenda-cancel>Cancelar</button>
           </div>
         </form>
@@ -167,6 +168,7 @@
     const edit=find('#agenda-edit'),editForm=find('#agenda-edit-form'),editFeedback=find('#agenda-edit-feedback');
     const editTitle=find('#agenda-edit-title');
     const save=find('#agenda-edit-form button[type="submit"]');
+    const convert=find('[data-agenda-convert]');
     const closeSharing=find('#agenda-sharing form[method="dialog"] button');
     const closeEdit=find('[data-agenda-cancel]');
     const datesDialog=find('#agenda-dates'),datesList=find('#agenda-dates-list'),datesFeedback=find('#agenda-dates-feedback');
@@ -281,9 +283,10 @@
           ?entryButton('EXCLUIR',()=>changeEntry(entry,buttons,'delete'))
           :entryButton('Arquivar',()=>changeEntry(entry,buttons,'update-status','Arquivado'));
         if(archived)lastAction.classList.add('agenda-delete');
-        const buttons=schedule?[change,...(entry.recurrenceStart?[entryButton('Datas',()=>openDates(entry))]:[]),lastAction]:[
-          change,entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')),lastAction
-        ];
+        const buttons=[change];
+        if(entry.recurrenceStart||entry.hasRecurrenceHistory)buttons.push(entryButton('Datas',()=>openDates(entry)));
+        if(!schedule)buttons.push(entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')));
+        buttons.push(lastAction);
         change.setAttribute('aria-haspopup','dialog');
         if(pendingChanges.has(entry.id)){
           pendingChanges.set(entry.id,buttons);
@@ -338,7 +341,7 @@
           label.textContent=displayDate(item.date)+' · '+(item.done?'Realizado':'Pendente')+
             (item.previousSchedule?' · Calendário anterior':'');
           row.append(label);
-          if(!result.archived)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
+          if(!result.archived&&!result.readOnly)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
             ()=>setDateStatus(item,result.revision)));
           datesList.append(row);
         }
@@ -481,6 +484,7 @@
       editFeedback.textContent='';
       editTitle.textContent=(item?'Editar ':'Novo ')+kind;
       save.textContent='Salvar '+kind;
+      convert.hidden=!item||editReminder;
       find('#agenda-scheduling-fields').hidden=time.disabled=editReminder;
       find('#agenda-status-field').hidden=!item||editReminder;
       editStatus.disabled=editReminder;
@@ -494,7 +498,7 @@
         if(['Realizado','Arquivado'].includes(item.status))editStatus.value=item.status;
       }
       showRecurrence(item?.recurrenceValue??'');
-      save.disabled=false;
+      save.disabled=convert.disabled=false;
       edit.showModal();
       editTitle.focus({preventScroll:true});
     }
@@ -551,23 +555,24 @@
       }
     });
 
-    editForm.addEventListener('submit',async event=>{
-      event.preventDefault();
+    async function saveEntry(converting=false){
       if(save.disabled)return;
       const session=generation;
       const changedStart=Boolean(editItem?.recurrence)&&recurrenceStart.value!==(editItem.recurrenceStart||'');
       const sameFrequency=editItem?.recurrence===recurrence.value&&editItem?.recurrenceValue===Number(recurrenceValue.value);
-      save.disabled=closeEdit.disabled=true;
+      save.disabled=convert.disabled=closeEdit.disabled=true;
       editFeedback.textContent='Salvando…';
       try{
         const fields=Object.fromEntries(new FormData(editForm));
         delete fields.recurring;
         if(!fields.owner)delete fields.owner;
         if(recurring.checked)fields.recurrenceValue=Number(fields.recurrenceValue);
-        const operation=(editItem?'edit':'create')+(editReminder?'-reminder':'');
-        await api(operation,{...fields,id:editItem?.id||createId,revision:editItem?.revision});
+        const operation=converting?'convert-reminder':(editItem?'edit':'create')+(editReminder?'-reminder':'');
+        const data=converting?{description:fields.description,owner:fields.owner}:fields;
+        await api(operation,{...data,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
-        const notice=changedStart?`Data inicial alterada para ${displayDate(fields.recurrenceStart)}. Vencimentos recalculados.`:'';
+        const notice=converting?'Compromisso transformado em lembrete.'
+          :changedStart?`Data inicial alterada para ${displayDate(fields.recurrenceStart)}. Vencimentos recalculados.`:'';
         load(editItem?offset:0,notice);
       }catch(error){
         if(error.name!=='AbortError'){
@@ -577,8 +582,16 @@
         if(error.message==='agenda_conflict')load();
       }finally{
         closeEdit.disabled=false;
-        if(session===generation)save.disabled=false;
+        if(session===generation)save.disabled=convert.disabled=false;
       }
+    }
+
+    editForm.addEventListener('submit',event=>{
+      event.preventDefault();
+      saveEntry();
+    });
+    convert.addEventListener('click',()=>{
+      if(!convert.hidden&&editOwner.reportValidity()&&editForm.elements.description.reportValidity())saveEntry(true);
     });
 
     function applyFilters(){
