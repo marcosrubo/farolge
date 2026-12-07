@@ -1,5 +1,5 @@
 'use strict';
-const {publicIP,describeDevice,approximateLocation}=require('../server/request-network.cjs');
+const {writeSystemLog}=require('../server/system-log.cjs');
 
 function httpsOrigin(value){
   try{
@@ -27,16 +27,8 @@ async function recordAccess(req,res,env,fetcher){
   if(req.headers.origin!==origin||req.headers['x-farol-request']!=='1')return res.status(403).end();
 
   try{
-    const ip=publicIP(req.headers);
-    const location=ip?approximateLocation(req.headers):null;
-    const observation=[describeDevice(req.headers['user-agent']),location&&'Local aproximado: '+location].filter(Boolean).join(' · ');
-    const response=await fetcher(storage+'/rest/v1/LogDoSistema',{
-      method:'POST',
-      headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json',Prefer:'return=minimal'},
-      body:JSON.stringify({IP:ip,Observacao:observation||null}),
-      signal:AbortSignal.timeout(5000)
-    });
-    return res.status(response.ok?204:503).end();
+    const recorded=await writeSystemLog({storage,serviceKey},fetcher,req.headers);
+    return res.status(recorded?204:503).end();
   }catch{
     return res.status(503).end();
   }

@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const {recordAccess}=require('../api/access-log.js');
+const {writeSystemLog}=require('../server/system-log.cjs');
 const {describeDevice}=require('../server/request-network.cjs');
 
 const env={
@@ -48,6 +49,20 @@ test('registra a UF disponível quando o cabeçalho da cidade é inválido',asyn
     'x-vercel-ip-country-region':'SC'
   }});
   assert.deepEqual(JSON.parse(result.calls[0].options.body),{IP:'192.0.2.7',Observacao:'Local aproximado: SC'});
+});
+
+test('acesso a módulo grava movimento próprio e conexões na Observacao',async()=>{
+ const recorded=await writeSystemLog({storage:env.FAROL_SUPABASE_URL,serviceKey:env.FAROL_SUPABASE_SERVICE_ROLE_KEY},
+  async(url,options)=>{
+   assert.equal(url,'https://database.example/rest/v1/LogDoSistema');
+   assert.deepEqual(JSON.parse(options.body),{
+    IP:'192.0.2.7',movimento:'Acessando Radar',
+    Observacao:'Geral: geral@escola.pr.gov.br · Pessoal: pessoal@gmail.com'
+   });
+   return {ok:true};
+  },{'x-vercel-forwarded-for':'192.0.2.7'},
+  {movement:'Acessando Radar',accounts:['Geral: geral@escola.pr.gov.br','Pessoal: pessoal@gmail.com']});
+ assert.equal(recorded,true);
 });
 
 test('bloqueia origens externas e GET, e trata IP desconhecido ou falha de gravação',async()=>{

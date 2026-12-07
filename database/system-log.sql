@@ -11,7 +11,7 @@ create table if not exists public."LogDoSistema" (
 
 alter table public."LogDoSistema" enable row level security;
 revoke all on public."LogDoSistema" from public, anon, authenticated, service_role;
-grant insert ("IP", "Observacao") on public."LogDoSistema" to service_role;
+grant insert ("IP", "Observacao", movimento) on public."LogDoSistema" to service_role;
 notify pgrst, 'reload schema';
 commit;
 

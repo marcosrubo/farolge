@@ -465,16 +465,26 @@ function rememberAgendaRoute({restore=false,exit=false}={}){
   }
 }
 
+function recordModuleAccess(module){
+  fetch('/api/google/module-access-log',{
+    method:'POST',credentials:'same-origin',keepalive:true,
+    headers:{'Content-Type':'application/json','X-Farol-Request':'1'},
+    body:JSON.stringify({module})
+  }).catch(()=>{});
+}
+
 document.querySelector('#navigation').addEventListener('click',event=>{
-  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
   const link=event.target.closest('a[href^="#"]');
   if(!link)return;
+  const hash=link.getAttribute?.('href');
+  if(hash)recordModuleAccess(hash.slice(1));
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
   const overview=Boolean(event.target.closest('a[href="#inicio"]'))&&allowedModules.has('inicio');
   if(overview){
     overviewSelected=true;
     if(location.hash==='#inicio')render();
   }
-  if(link.getAttribute?.('href')===location.hash)window.FarolRefreshConnections?.();
+  if(hash===location.hash)window.FarolRefreshConnections?.();
 });
 window.addEventListener('hashchange',event=>{
   if(agendaExited){
@@ -527,6 +537,7 @@ for(const [id,hash] of [['agenda-bonus',agendaHash],['finance-bonus',financeHash
   document.querySelector('#'+id).addEventListener('click',()=>{
     if(location.hash===hash)returnFromAgenda();
     else{
+      recordModuleAccess(hash.slice(1));
       if(!isBonusRoute(location.hash))agendaReturnHash=location.hash;
       location.hash=hash;
     }

@@ -636,6 +636,32 @@ test('conexão para Finanças usa o grupo da Agenda Pessoal e reabre a rota do b
  assert.deepEqual(result.json(),{email,members:[email,'grupo@escola.pr.gov.br']});
 });
 
+test('acessos aos bônus registram só a Pessoal e o menu registra Geral e Pessoal verificadas',async()=>{
+ const h=harness(),general=await h.login(GENERAL_EMAIL,'','general'),email='teste.bonus@gmail.com';
+ h.setEmail(email);
+ const flow=await h.start('personal',general.cookie,{route:'financas',agendaOnly:true});
+ const login=await h.callback(flow,flow.cookie+'; '+general.cookie);
+ const cookie=general.cookie+'; '+sessionCookie(login);
+ const calls=[];
+ h.store.recordModuleAccess=async(headers,details)=>{calls.push(details);return true;};
+ const log=(body,options={})=>h.request('module-access-log',{method:'POST',body,cookie,...options});
+ assert.equal((await log({module:'financas',personal:'falso@gmail.com'})).status,400);
+ assert.equal((await log({module:'outro'})).status,400);
+ assert.equal((await log({module:'financas'},{origin:'https://outra.example'})).status,403);
+ assert.deepEqual(calls,[]);
+ assert.equal((await log({module:'financas'})).status,204);
+ assert.equal((await log({module:'agenda-pessoal'})).status,204);
+ assert.equal((await log({module:'inicio'})).status,204);
+ assert.deepEqual(calls,[
+  {movement:'Acessando BÔNUS: finanças',accounts:['Pessoal: '+email]},
+  {movement:'Acessando BÔNUS: agenda pessoal',accounts:['Pessoal: '+email]},
+  {movement:'Acessando Visão GERAL',accounts:['Geral: '+GENERAL_EMAIL,'Pessoal: '+email]}
+ ]);
+ h.revokeAuth(email);
+ assert.equal((await log({module:'radar'})).status,204);
+ assert.deepEqual(calls.at(-1),{movement:'Acessando Radar',accounts:['Geral: '+GENERAL_EMAIL,'Pessoal: Não conectada']});
+});
+
 test('conexão da agenda com e-mail institucional requer uma identidade Workspace verificada',async()=>{
  const h=harness();
  h.setEmail('pessoa@escola.pr.gov.br');

@@ -99,6 +99,21 @@ test('Finanças usa os atalhos do bônus, volta à tela anterior e reabre após 
  assert.equal(h.get('#agenda-exit-notice').hidden,false);
  assert.equal(ui(status,'',phone,'').context.location.hash,'#financas');
 });
+test('cliques de acesso registram só a opção escolhida, e navegação automática não registra',()=>{
+ const h=ui();
+ h.get('#agenda-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ h.get('#agenda-return').listeners.click();
+ h.window.listeners.hashchange();
+ h.get('#finance-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ h.get('#finance-bonus').listeners.click();
+ h.window.listeners.hashchange();
+ h.get('#navigation').listeners.click({target:{closest:selector=>selector==='a[href^="#"]'?{getAttribute:()=> '#radar'}:null}});
+ const logs=h.requests.filter(r=>r.url.endsWith('/module-access-log'));
+ assert.deepEqual(logs.map(r=>JSON.parse(r.opts.body)),[{module:'agenda-pessoal'},{module:'financas'},{module:'radar'}]);
+ assert.ok(logs.every(r=>r.opts.credentials==='same-origin'&&r.opts.keepalive));
+});
 test('Sair mostra apenas a mensagem e guarda a reabertura da agenda',()=>{
  const data=new Map();
  const localStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
