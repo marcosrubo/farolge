@@ -633,6 +633,6 @@ Antes de publicar, executar a versão atual de `database/personal-agenda.sql` no
 
 **BÔNUS: finanças** fica abaixo de **BÔNUS: agenda pessoal**. A tela usa a conexão Pessoal e o mesmo grupo da Agenda Pessoal. **Compartilhamento** abre a mesma janela nos dois bônus e atualiza a lista em ambos. **Retornar** volta à tela do FAROL GE e **Sair** guarda o bônus aberto para reabrir pelo ícone.
 
-Finanças tem uma visão única do grupo, sem seletor de responsável. Nesta etapa, a tela permite conectar a conta e administrar o grupo. O cadastro e a consulta de lançamentos financeiros ficam para a definição do planejamento e da execução financeira.
+Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. Cada opção abre sua seção em desenvolvimento. O cadastro, a consulta e a comparação de valores financeiros ficam para uma etapa posterior.
 
 Usar o Supabase, os escopos de identidade e as variáveis existentes. A entrega dispensa uma nova migração. Publicar com a política de privacidade revisão 57. Na Vercel, conferir a abertura da tela, o compartilhamento acessível pelos dois bônus e a reabertura no celular.

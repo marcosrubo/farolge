@@ -611,14 +611,26 @@
   }
 
   function mountFinance(root,openConnection,sharingShortcut){
+    const options=['Real X Orç.','Orçamento','Realizado'];
     let controller=new AbortController(),email=null;
     root.innerHTML=`
       <h1 id="agenda-title">Finanças</h1>
       <p id="finance-feedback" role="status"></p>
       <button id="finance-connect" class="button primary" type="button" hidden>Conectar conta Pessoal</button>
-      <p id="finance-content" hidden>Planejamento e execução financeira do grupo. O cadastro de lançamentos está em desenvolvimento.</p>`;
+      <div id="finance-content" hidden>
+        <div class="agenda-filters" role="group" aria-label="Opções de finanças">
+          ${options.map((option,index)=>`<label><input type="radio" name="finance-view" value="${option}" ${index===0?'checked':''}><span>${option}</span></label>`).join('')}
+        </div>
+        <section aria-labelledby="finance-view-title">
+          <h2 id="finance-view-title">${options[0]}</h2>
+          <p>Em desenvolvimento.</p>
+        </section>
+      </div>`;
     const feedback=root.querySelector('#finance-feedback'),content=root.querySelector('#finance-content');
     const connect=root.querySelector('#finance-connect');
+    const optionsGroup=content.querySelector('.agenda-filters');
+    const initialOption=optionsGroup.querySelector('input');
+    const title=content.querySelector('#finance-view-title');
     const sharing=mountSharing(sharingShortcut,api,()=>email);
 
     function cancel(){
@@ -630,6 +642,8 @@
       cancel();
       controller=new AbortController();
       email=null;
+      initialOption.checked=true;
+      title.textContent=initialOption.value;
       sharingShortcut.hidden=content.hidden=true;
       connect.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar as Finanças.':'';
@@ -668,6 +682,9 @@
     }
 
     connect.addEventListener('click',openConnection);
+    optionsGroup.addEventListener('change',event=>{
+      title.textContent=event.target.value;
+    });
     view={cancel,reset,unmountSharing:sharing.unmount,get email(){return email;}};
     load();
   }
