@@ -13,6 +13,7 @@ const {handleDemands}=require('./demands.cjs');
 const {handleMaintenance}=require('./maintenance.cjs');
 const {handleOverview}=require('./overview.cjs');
 const {makeAgendaStore,handleAgenda,agendaAccountAllowed}=require('./agenda.cjs');
+const {financeAccountOperations,makeFinanceAccountsStore,handleFinanceAccounts}=require('./finance-accounts.cjs');
 const {writeSystemLog}=require('./system-log.cjs');
 const {gmailFailure}=require('./gmail-errors.cjs');
 const {handleInstitutional}=require('./institutional.cjs');
@@ -109,6 +110,7 @@ function makeStore(config,fetcher=fetch) {
     ...makeStudentStore(config,fetcher,{seal,unseal}),
     ...makeAttendanceStore(config,fetcher,{seal,unseal}),
     ...makeAgendaStore(config,fetcher,{seal,unseal}),
+    ...makeFinanceAccountsStore(config,fetcher,{seal,unseal}),
     recordModuleAccess:(headers,details)=>writeSystemLog(config,fetcher,headers,details),
     async listAuthorizedEmails(pageToken='',temporary=false){
       let after='';
@@ -519,10 +521,11 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
           const connection=await store.getConnection(current.user.id,'personal');
           if(connection?.email!==current.user.email)return reply(401,{error:'login_required'});
         }
-        try{return reply(200,await handleAgenda({body,store,email:current.user.email}));}
+        const operation=financeAccountOperations.includes(body.operation)?handleFinanceAccounts:handleAgenda;
+        try{return reply(200,await operation({body,store,email:current.user.email}));}
         catch(error){
           if(error.status)return reply(error.status,{error:error.message});
-          return reply(503,{error:'agenda_unavailable'});
+          return reply(503,{error:operation===handleFinanceAccounts?'finance_unavailable':'agenda_unavailable'});
         }
       }
       if(actionModules.has(action)) {

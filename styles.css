@@ -319,6 +319,17 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .agenda-heading h1{margin:0}
 .agenda-heading .button{flex-shrink:0}
+.finance-heading{justify-content:flex-start;flex-wrap:wrap}
+#finance-accounts-dialog{max-height:90dvh}
+#finance-accounts-dialog h2,#finance-accounts-dialog .dialog-heading .button{margin:0}
+#finance-accounts-dialog fieldset{min-width:0;margin:0;padding:12px;border:1px solid var(--border);border-radius:8px}
+#finance-accounts-dialog legend{padding:0 6px;font-weight:650}
+.finance-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(68px,.4fr);gap:10px}
+.finance-accounts{display:grid;gap:6px;margin:14px 0 0;padding:0;list-style:none}
+.finance-accounts:empty{display:none}
+.finance-accounts li{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-inline-start:calc(var(--finance-indent) * min(12px,2vw));padding:8px 10px;border:1px solid var(--border);border-radius:7px;color:var(--green);line-height:1.4}
+.finance-accounts strong,.finance-accounts small{display:block;overflow-wrap:anywhere}
+.finance-accounts .button{margin:0;flex-shrink:0}
 #agenda-owner-filter{width:min(100%,340px);margin:5px 0 0}
 #agenda-access{margin-top:16px}
 .agenda-filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;margin:12px -4px;padding:4px}

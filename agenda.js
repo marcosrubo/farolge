@@ -23,12 +23,20 @@
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
     agenda_owner_outside_group:'O responsável selecionado precisa fazer parte deste grupo.',
-    agenda_member_group:'Este e-mail já tem compromissos ou participa de outro grupo compartilhado.',
+    agenda_member_group:'Este e-mail já tem compromissos, contas de Finanças ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
     agenda_optional_time_setup_required:'O banco ainda exige horário. A administração do FAROL precisa aplicar o SQL atualizado da Agenda Pessoal.',
     not_configured:'A conexão Google ainda precisa ser configurada.',
-    temporary_active:'Encerre a Conexão temporária e conecte sua conta Google na Pessoal.'
+    temporary_active:'Encerre a Conexão temporária e conecte sua conta Google na Pessoal.',
+    invalid_finance_account:'Confira o nome da conta, o tipo e a ordem.',
+    finance_root_type:'Uma conta sem conta mãe deve ser totalizadora.',
+    finance_invalid_parent:'Escolha uma conta mãe totalizadora do grupo.',
+    finance_account_cycle:'Escolha uma conta mãe fora deste ramo.',
+    finance_account_has_children:'Uma conta com contas filhas deve ser totalizadora.',
+    finance_account_conflict:'Esta conta já foi gravada ou mudou. Feche e reabra a Parametrização para ver os dados atuais.',
+    finance_group_changed:'O grupo mudou. Feche e reabra a Parametrização.',
+    finance_setup_required:'A administração do FAROL precisa aplicar o SQL do cadastro de contas.'
   };
   let view=null,knownEmail;
   const errorMessage=error=>messages[error.message]||'Não foi possível concluir a operação. Tente novamente.';
@@ -610,11 +618,160 @@
     load(0);
   }
 
+  function mountFinanceAccounts(dialog,shortcut,api){
+    const form=dialog.querySelector('form');
+    const fieldsBox=form.querySelector('fieldset');
+    const {parentId,accountName,type,order}=form.elements;
+    const close=dialog.querySelector('[data-finance-close]');
+    const save=form.querySelector('button[type="submit"]');
+    const cancelEdit=form.querySelector('[data-finance-cancel-edit]');
+    const prompt=form.querySelector('legend');
+    const status=dialog.querySelector('[role="status"]');
+    const list=dialog.querySelector('.finance-accounts');
+    const empty=dialog.querySelector('[data-finance-empty]');
+    const labels={entrada:'Entrada',saida:'Saída',totalizador:'Totalizador'};
+    let group,ordered=[],editing=null,createId,request=0;
+
+    function updateType(){
+      const hasChildren=editing&&ordered.some(account=>account.parentId===editing.id);
+      type.disabled=!parentId.value||Boolean(hasChildren);
+      if(type.disabled)type.value='totalizador';
+    }
+
+    function edit(account=null){
+      editing=account;
+      createId=account?null:crypto.randomUUID();
+      form.reset();
+      parentId.replaceChildren(new Option('Sem conta mãe', ''));
+      let descendantDepth=Infinity;
+      for(const candidate of ordered){
+        if(candidate.id===account?.id){
+          descendantDepth=candidate.depth;
+          continue;
+        }
+        if(candidate.depth>descendantDepth)continue;
+        descendantDepth=Infinity;
+        if(candidate.type==='totalizador'){
+          const indent='— '.repeat(Math.min(candidate.depth,6));
+          parentId.add(new Option(indent+candidate.name,candidate.id));
+        }
+      }
+      parentId.value=account?.parentId||'';
+      accountName.value=account?.name||'';
+      type.value=account?.type||'totalizador';
+      order.value=account?.order??1;
+      prompt.textContent=account?'Alterar conta':'Nova conta';
+      cancelEdit.hidden=!account;
+      updateType();
+    }
+
+    function render(result){
+      group=result.group;
+      const children=new Map();
+      for(const account of result.accounts){
+        if(!children.has(account.parentId))children.set(account.parentId,[]);
+        children.get(account.parentId).push(account);
+      }
+      const pending=[...(children.get(null)||[])].reverse().map(account=>({...account,depth:0}));
+      ordered=[];
+      while(pending.length){
+        const account=pending.pop();
+        ordered.push(account);
+        const branch=children.get(account.id)||[];
+        for(let index=branch.length-1;index>=0;index--){
+          pending.push({...branch[index],depth:account.depth+1,parentName:account.name});
+        }
+      }
+      const rows=document.createDocumentFragment();
+      for(const account of ordered){
+        const row=document.createElement('li');
+        row.style.setProperty('--finance-indent',Math.min(account.depth,5));
+        const details=document.createElement('div');
+        const title=document.createElement('strong');
+        title.textContent=account.name;
+        const summary=document.createElement('small');
+        summary.textContent=[account.parentName,labels[account.type],'Ordem '+account.order].filter(Boolean).join(' · ');
+        details.append(title,summary);
+        const change=document.createElement('button');
+        change.className='button';
+        change.type='button';
+        change.textContent='Alterar';
+        change.setAttribute('aria-label','Alterar conta '+account.name);
+        change.addEventListener('click',()=>{
+          edit(account);
+          status.textContent='';
+          accountName.focus();
+        });
+        row.append(details,change);
+        rows.append(row);
+      }
+      list.replaceChildren(rows);
+      empty.hidden=ordered.length>0;
+      edit();
+      form.hidden=false;
+    }
+
+    async function run(operation,fields={}){
+      const current=++request;
+      close.disabled=save.disabled=true;
+      fieldsBox.disabled=list.inert=true;
+      status.textContent=operation==='finance-accounts'?'Carregando contas…':'Salvando conta…';
+      try{
+        const result=await api(operation,fields);
+        if(current!==request)return;
+        render(result);
+        status.textContent=operation==='finance-accounts'?'':'Conta salva.';
+      }catch(error){
+        if(current===request&&error.name!=='AbortError')status.textContent=errorMessage(error);
+      }finally{
+        if(current===request){
+          close.disabled=save.disabled=false;
+          fieldsBox.disabled=list.inert=false;
+        }
+      }
+    }
+
+    shortcut.addEventListener('click',()=>{
+      form.hidden=empty.hidden=true;
+      list.replaceChildren();
+      dialog.showModal();
+      run('finance-accounts');
+    });
+    close.addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('cancel',event=>{if(close.disabled)event.preventDefault();});
+    parentId.addEventListener('change',updateType);
+    cancelEdit.addEventListener('click',()=>{edit();accountName.focus();});
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(save.disabled)return;
+      run(editing?'finance-edit':'finance-create',{
+        group,id:editing?.id||createId,parentId:parentId.value||null,name:accountName.value,
+        type:type.value,order:order.valueAsNumber,revision:editing?.revision
+      });
+    });
+
+    return {
+      reset(){
+        request++;
+        if(dialog.open)dialog.close();
+        list.replaceChildren();
+        form.reset();
+        parentId.replaceChildren();
+        ordered=[];
+        editing=group=createId=null;
+        status.textContent='';
+      }
+    };
+  }
+
   function mountFinance(root,openConnection,sharingShortcut){
     const options=['Real X Orç.','Orçamento','Realizado'];
     let controller=new AbortController(),email=null;
     root.innerHTML=`
-      <h1 id="agenda-title">Finanças</h1>
+      <div class="agenda-heading finance-heading">
+        <h1 id="agenda-title">Finanças</h1>
+        <button id="finance-setup" class="button" type="button" aria-haspopup="dialog" hidden>Parametrização</button>
+      </div>
       <p id="finance-feedback" role="status"></p>
       <button id="finance-connect" class="button primary" type="button" hidden>Conectar conta Pessoal</button>
       <div id="finance-content" hidden>
@@ -625,17 +782,56 @@
           <h2 id="finance-view-title">${options[0]}</h2>
           <p>Em desenvolvimento.</p>
         </section>
-      </div>`;
+      </div>
+      <dialog id="finance-accounts-dialog" aria-labelledby="finance-accounts-title">
+        <div class="dialog-heading">
+          <h2 id="finance-accounts-title">Cadastro de Contas</h2>
+          <button class="button" type="button" data-finance-close autofocus>Fechar</button>
+        </div>
+        <p role="status"></p>
+        <form hidden>
+          <fieldset>
+            <legend>Nova conta</legend>
+            <label class="field">Conta mãe
+              <select class="form-control" name="parentId"></select>
+            </label>
+            <label class="field">Conta
+              <input class="form-control" name="accountName" type="text" maxlength="160" required>
+            </label>
+            <div class="finance-fields">
+              <label class="field">Tipo
+                <select class="form-control" name="type">
+                  <option value="totalizador">Totalizador</option>
+                  <option value="entrada">Entrada</option>
+                  <option value="saida">Saída</option>
+                </select>
+              </label>
+              <label class="field">Ordem
+                <input class="form-control" type="number" name="order" min="1" max="2147483647" step="1" value="1" required>
+              </label>
+            </div>
+            <div class="button-row">
+              <button class="button primary" type="submit">Salvar conta</button>
+              <button class="button" type="button" data-finance-cancel-edit hidden>Cancelar alteração</button>
+            </div>
+          </fieldset>
+        </form>
+        <p data-finance-empty hidden>Nenhuma conta cadastrada neste grupo.</p>
+        <ul class="finance-accounts" aria-label="Contas do grupo"></ul>
+      </dialog>`;
     const feedback=root.querySelector('#finance-feedback'),content=root.querySelector('#finance-content');
     const connect=root.querySelector('#finance-connect');
+    const setup=root.querySelector('#finance-setup');
     const optionsGroup=content.querySelector('.agenda-filters');
     const initialOption=optionsGroup.querySelector('input');
     const title=content.querySelector('#finance-view-title');
     const sharing=mountSharing(sharingShortcut,api,()=>email);
+    const accounts=mountFinanceAccounts(root.querySelector('#finance-accounts-dialog'),setup,api);
 
     function cancel(){
       controller.abort();
       sharing.reset();
+      accounts.reset();
     }
 
     function reset(activeEmail){
@@ -644,7 +840,7 @@
       email=null;
       initialOption.checked=true;
       title.textContent=initialOption.value;
-      sharingShortcut.hidden=content.hidden=true;
+      sharingShortcut.hidden=content.hidden=setup.hidden=true;
       connect.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar as Finanças.':'';
       if(activeEmail)load();
@@ -674,7 +870,7 @@
         const result=await api('group');
         knownEmail=email=result.email;
         connect.hidden=true;
-        sharingShortcut.hidden=content.hidden=false;
+        sharingShortcut.hidden=content.hidden=setup.hidden=false;
         feedback.textContent='';
       }catch(error){
         if(error.name!=='AbortError')feedback.textContent=errorMessage(error);

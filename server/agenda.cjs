@@ -37,6 +37,8 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
       });
       const result=await response.json().catch(()=>null);
       if(!response.ok){
+        if(params.p_operation==='add-member'&&result?.code==='P0001'&&result.message==='agenda_member_group')
+          throw fail('agenda_member_group',409);
         if(['42P01','42883','PGRST202'].includes(result?.code))throw fail('agenda_setup_required',503);
         if(['create','edit'].includes(params.p_operation)&&params.p_time===null&&!params.p_recurrence){
           const message=result?.message;

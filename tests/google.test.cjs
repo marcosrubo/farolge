@@ -636,6 +636,35 @@ test('conexão para Finanças usa o grupo da Agenda Pessoal e reabre a rota do b
  assert.deepEqual(result.json(),{email,members:[email,'grupo@escola.pr.gov.br']});
 });
 
+test('cadastro de contas de Finanças exige a Pessoal verificada e valida a criação',async()=>{
+ const h=harness(),email='financas@gmail.com';
+ h.setEmail(email);
+ const flow=await h.start('personal','',{route:'financas',agendaOnly:true});
+ const cookie=sessionCookie(await h.callback(flow));
+ const group=crypto.randomUUID(),id=crypto.randomUUID(),calls=[];
+ h.store.financeAccounts=async(params,name)=>{
+  calls.push({params,name});
+  return {group,accounts:name?[{id,name,parentId:null,type:'totalizador',order:1,revision:1}]:[]};
+ };
+ const body={operation:'finance-create',expectedEmail:email,group,id,parentId:null,type:'totalizador',order:1,name:'  Despesas  '};
+ const request=(data,options={})=>h.request('personal-agenda',{method:'POST',cookie,body:data,...options});
+ assert.equal((await request(body,{cookie:''})).status,401);
+ assert.equal((await request(body,{origin:'https://outra.example'})).status,403);
+ assert.equal((await request({...body,expectedEmail:GENERAL_EMAIL})).json().error,'account_changed');
+ assert.equal((await request({...body,type:'saida'})).json().error,'finance_root_type');
+ assert.equal((await request({...body,parentId:id})).json().error,'finance_account_cycle');
+ assert.equal((await request({...body,order:0})).status,400);
+ assert.deepEqual(calls,[]);
+ assert.equal((await request({...body,email:GENERAL_EMAIL})).status,200);
+ assert.deepEqual(calls,[{name:'Despesas',params:{
+  p_email:email,p_operation:'finance-create',p_group:group,p_id:id,p_parent:null,
+  p_type:'totalizador',p_order:1,p_revision:undefined
+ }}]);
+ h.revokeAuth(email);
+ assert.equal((await request({operation:'finance-accounts',expectedEmail:email})).status,401);
+ assert.equal(calls.length,1);
+});
+
 test('acessos aos bônus registram só a Pessoal e o menu registra Geral e Pessoal verificadas',async()=>{
  const h=harness(),general=await h.login(GENERAL_EMAIL,'','general'),email='teste.bonus@gmail.com';
  h.setEmail(email);
