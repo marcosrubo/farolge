@@ -47,7 +47,7 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
         }
         throw fail('agenda_unavailable',503);
       }
-      if(result?.error==='invalid_agenda'&&['list-with-reminders','create-reminder','edit-reminder','convert-reminder','recurrence-dates','recurrence-status'].includes(params.p_operation))
+      if(result?.error==='invalid_agenda'&&['calendar','list-with-reminders','create-reminder','edit-reminder','convert-reminder','recurrence-dates','recurrence-status'].includes(params.p_operation))
         throw fail('agenda_setup_required',503);
       if(result?.error)throw fail(result.error,409);
       if(result?.entries){
@@ -64,6 +64,10 @@ async function handleAgenda({body,store,email}){
   if(operation==='group')return {...await store.personalAgenda({...params,p_operation:'members'}),email};
   const listing=operation==='list'||operation==='list-with-reminders';
   if(!listing&&expectedEmail!==email)throw fail('account_changed',409);
+  if(operation==='calendar'){
+    if(!validDate(body.date))throw fail('invalid_agenda',400);
+    return store.personalAgenda({...params,p_date:body.date,...ownerParams(body.owner)});
+  }
   if(listing){
     const {filter='Todos',offset=0}=body;
     if(!statuses.includes(filter)||!validOffset(offset))

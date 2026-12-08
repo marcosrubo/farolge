@@ -613,6 +613,8 @@ Os compromissos pertencem ao grupo. A lista abre em **Atrasado/Agendado** no cel
 
 A hora de Brasília é opcional em todos os compromissos. Quando só a data é informada, o compromisso fica Agendado até o fim daquele dia e muda para Atrasado no dia seguinte.
 
+O ícone de calendário alterna entre a lista e a **Visão diária**. O carrossel abre em **Hoje** (Brasília), com 14 dias anteriores à esquerda e 14 posteriores à direita. Os botões mudam de período ou voltam a hoje. O filtro de responsável vale nas duas visões. Cada coluna mostra a descrição e a hora, se houver. Atrasados ficam em vermelho, agendados em verde, ocorrências recorrentes pendentes em azul e realizados em preto, incluindo as baixas de recorrentes na respectiva data. Para habilitar a consulta, executar a versão atual de `database/personal-agenda.sql` no Supabase do FAROL GE.
+
 O seletor abaixo de **Agenda Pessoal** começa em **Todos do grupo** e mostra todos os compromissos do grupo. Selecionar um e-mail filtra os compromissos atribuídos a esse endereço. Um novo compromisso começa com a opção selecionada e permite escolher outro membro ou **Todos do grupo** para um compromisso conjunto. A edição permite mudar o responsável. Os membros do grupo continuam com acesso para consulta e edição. Compromissos anteriores aparecem com **Responsável não informado** até receberem uma atribuição.
 
 Em um compromisso **Arquivado**, **EXCLUIR** aparece em vermelho no lugar de **Arquivar**. A exclusão é definitiva após a confirmação e só é aceita se o registro ainda estiver arquivado no grupo da conta Pessoal.

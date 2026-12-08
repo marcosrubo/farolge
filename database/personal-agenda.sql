@@ -175,6 +175,8 @@ declare
   v_current_date boolean;
   v_start date;
   v_date date;
+  v_from date;
+  v_until date;
   v_listing boolean := p_operation in ('list', 'list-with-reminders');
   v_reminder boolean := p_operation in ('create-reminder', 'edit-reminder');
 begin
@@ -211,7 +213,7 @@ begin
     if not v_listing then return jsonb_build_object('members', v_members); end if;
   end if;
 
-  if (v_listing or v_reminder or p_operation in ('create', 'edit', 'convert-reminder')) and p_owner is not null and p_owner <> 'group'
+  if (v_listing or v_reminder or p_operation in ('calendar', 'create', 'edit', 'convert-reminder')) and p_owner is not null and p_owner <> 'group'
     and not exists (select 1 from public."GruposAgendaPessoal" where grupo = v_group and email = p_owner) then
     return jsonb_build_object('error', 'agenda_owner_outside_group');
   end if;
@@ -247,6 +249,51 @@ begin
   end if;
 
   v_now := date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo');
+
+  if p_operation = 'calendar' then
+    if p_date is null or p_date not between date '0001-01-01' and date '9999-12-31' then
+      return jsonb_build_object('error', 'invalid_agenda');
+    end if;
+    v_from := greatest(date '0001-01-01', p_date - 14);
+    v_until := least(date '9999-12-31', p_date + 14);
+
+    with compromissos as (
+      select * from public."CompromissosAgendaPessoal"
+      where "Grupo" = v_group and "Status" <> 'Arquivado' and not lembrete
+        and (p_owner is null or p_owner = 'group' or responsavel_email = p_owner)
+    ), recorrentes as (
+      select c.id, prevista, c."Hora" as hora, c."Descrição" as descricao,
+        case when registro.realizado then 'Realizado' else 'Recorrente' end as status
+      from compromissos c
+      cross join lateral generate_series(
+        greatest(0, public.farol_agenda_indice(c.recorrencia_inicio, c.recorrencia, v_from)),
+        public.farol_agenda_indice(c.recorrencia_inicio, c.recorrencia, v_until)
+      ) as serie(indice)
+      cross join lateral public.farol_agenda_data(
+        c.recorrencia_inicio, c.recorrencia, c.recorrencia_valor, serie.indice) as calendario(prevista)
+      left join public."DatasRecorrentesAgendaPessoal" registro
+        on registro.compromisso = c.id and registro.data_prevista = prevista
+      where c.recorrencia_inicio <= v_until and prevista >= c.recorrencia_inicio
+        and prevista between v_from and v_until
+    ), eventos as (
+      select id, "Data" as prevista, "Hora" as hora, "Descrição" as descricao,
+        case when "Status" = 'Realizado' then 'Realizado'
+          when "Data" + coalesce("Hora", time '23:59') < v_now then 'Atrasado' else 'Agendado' end as status
+      from compromissos where "Data" between v_from and v_until
+      union all
+      select id, prevista, hora, descricao, status from recorrentes
+      union all
+      select c.id, r.data_prevista, c."Hora", c."Descrição", 'Realizado'
+      from compromissos c
+      join public."DatasRecorrentesAgendaPessoal" r on r.compromisso = c.id
+      where r.realizado and r.data_prevista between v_from and v_until
+        and not public.farol_agenda_data_vigente(c.recorrencia_inicio, c.recorrencia, c.recorrencia_valor, r.data_prevista)
+    )
+    select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', prevista, 'time', to_char(hora, 'HH24:MI'),
+      'description', descricao, 'status', status) order by prevista, hora asc nulls last, id), '[]'::jsonb)
+      into v_entries from eventos;
+    return jsonb_build_object('entries', v_entries, 'from', v_from, 'until', v_until, 'today', v_now::date);
+  end if;
 
   if p_operation in ('recurrence-dates', 'recurrence-status') then
     select * into v_item from public."CompromissosAgendaPessoal"

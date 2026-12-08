@@ -592,6 +592,12 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...removal,status:'Arquivado',grupo:'outro'})).status,200);
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'delete',p_id:id,p_revision:2});
  const owner='outra@escola.pr.gov.br';
+ const calendar={operation:'calendar',expectedEmail:email,date:'2026-12-08',owner};
+ assert.equal((await agenda(calendar)).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'calendar',p_date:calendar.date,p_owner:owner});
+ assert.equal((await agenda({...calendar,expectedEmail:GENERAL_EMAIL})).status,409);
+ assert.equal((await agenda({...calendar,date:'2026-02-29'})).status,400);
+ assert.equal((await agenda({...calendar,owner:'fora@example.com'})).json().error,'invalid_agenda_owner');
  assert.equal((await agenda({operation:'list',filter:'Recorrente',owner})).status,200);
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'list',p_filter:'Recorrente',p_offset:0,p_owner:owner});
  assert.equal((await agenda({...dated,owner:'group'})).status,200);

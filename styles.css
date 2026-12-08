@@ -319,6 +319,30 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .agenda-heading h1{margin:0}
 .agenda-heading .button{flex-shrink:0}
+.agenda-heading .button.agenda-calendar-button{display:grid;place-items:center;width:36px;height:36px;padding:0;margin-inline-end:auto;color:var(--green)}
+.agenda-calendar-button[aria-pressed="true"]{background:#dce8c9;border-color:#b9d0b9}
+.agenda-calendar-controls{display:flex;justify-content:space-between;gap:6px;margin:12px 0 8px}
+.agenda-calendar-controls .button{padding-inline:9px}
+.agenda-calendar-days{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(180px,31%,265px);align-items:start;gap:8px;position:relative;overflow-x:auto;scroll-snap-type:x mandatory;padding:3px 0 12px}
+.agenda-calendar-days:focus-visible{outline:2px solid #b18b32;outline-offset:2px}
+.agenda-calendar-day{min-width:0;min-height:126px;padding:12px;border:1px solid var(--border);border-radius:8px;background:#fff;scroll-snap-align:center}
+.agenda-calendar-day[data-today="true"]{border-color:#7aa18a;background:#f4f9f3}
+.agenda-calendar-day h2{margin:0;font-size:14px;color:var(--green)}
+.agenda-calendar-weekday,.agenda-calendar-empty{margin:4px 0 0;color:#52664f;font-size:12px}
+.agenda-calendar-empty{margin-top:14px}
+.agenda-calendar-items{list-style:none;margin:8px 0 0;padding:0}
+.agenda-calendar-items li{display:grid;gap:2px;border-top:1px solid var(--border);padding:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.agenda-calendar-items li:last-child{padding-bottom:0}
+.agenda-calendar-items time{font-weight:700}
+.agenda-calendar-items [data-status="Atrasado"]{color:#a11720}
+.agenda-calendar-items [data-status="Agendado"]{color:#175a37}
+.agenda-calendar-items [data-status="Recorrente"]{color:#174faa}
+.agenda-calendar-items [data-status="Realizado"]{color:#000}
+.agenda-calendar-status{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+@media(max-width:600px){
+  .agenda-calendar-days{grid-auto-columns:min(82%,280px)}
+  .agenda-heading:has(.agenda-calendar-button){gap:7px}
+}
 .finance-heading{justify-content:flex-start;flex-wrap:wrap}
 #finance-accounts-dialog{max-height:90dvh}
 #finance-accounts-dialog h2,#finance-accounts-dialog .dialog-heading .button{margin:0}

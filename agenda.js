@@ -11,6 +11,16 @@
   const pageSize=50;
   const datesPageSize=20;
   const displayDate=value=>value.split('-').reverse().join('/');
+  const agendaToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
+  const weekday=new Intl.DateTimeFormat('pt-BR',{weekday:'long',timeZone:'UTC'});
+  function addDays(value,days){
+    const date=new Date(value+'T00:00:00Z');
+    date.setUTCDate(date.getUTCDate()+days);
+    const result=date.toISOString();
+    if(result.startsWith('-')||result.startsWith('0000'))return '0001-01-01';
+    if(result.startsWith('+'))return '9999-12-31';
+    return result.slice(0,10);
+  }
   const groupOwner='group',groupLabel='Todos do grupo',unknownOwner='Responsável não informado';
   const messages={
     invalid_agenda:'Confira a data, a hora e a descrição do compromisso.',
@@ -138,12 +148,19 @@
     let groupMembers=[];
     let editReminder=false;
     let datesItem=null,datesVersion=0,datesOffset=0,datesSaving=false;
+    let dailyCenter='',dailyVersion=0;
     const pendingChanges=new Map();
     const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
     const initialFilter=mobile?'Atrasado/Agendado':'Todos';
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
+        <button class="button agenda-calendar-button" type="button" aria-label="Visão diária" title="Visão diária"
+          aria-controls="agenda-daily" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>
+          </svg>
+        </button>
         <button class="button" type="button" data-agenda-new aria-haspopup="dialog" hidden>Novo compromisso</button>
       </div>
       <select id="agenda-owner-filter" class="form-control" aria-label="Filtrar por responsável" hidden>
@@ -165,6 +182,15 @@
           <button class="button" type="button" data-agenda-next>Próxima página</button>
         </div>
       </div>
+      <section id="agenda-daily" aria-label="Visão diária" hidden>
+        <div class="agenda-calendar-controls">
+          <button type="button" class="button" data-calendar-previous>Período anterior</button>
+          <button type="button" class="button" data-calendar-today>Hoje</button>
+          <button type="button" class="button" data-calendar-next>Próximo período</button>
+        </div>
+        <p id="agenda-calendar-feedback" role="status"></p>
+        <div class="agenda-calendar-days" role="region" aria-label="Dias do calendário" tabindex="0"></div>
+      </section>
       <dialog id="agenda-edit" aria-labelledby="agenda-edit-title">
         <h2 id="agenda-edit-title" tabindex="-1" autofocus></h2>
         <form id="agenda-edit-form">
@@ -229,6 +255,9 @@
     const ownerFilter=find('#agenda-owner-filter');
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
+    const dailyButton=find('.agenda-calendar-button'),daily=find('#agenda-daily');
+    const dailyDays=find('.agenda-calendar-days'),dailyFeedback=find('#agenda-calendar-feedback');
+    const dailyPrevious=find('[data-calendar-previous]'),dailyNext=find('[data-calendar-next]');
     const pages=find('.agenda-pages'),previous=find('[data-agenda-previous]'),next=find('[data-agenda-next]');
     const edit=find('#agenda-edit'),editForm=find('#agenda-edit-form'),editFeedback=find('#agenda-edit-feedback');
     const editTitle=find('#agenda-edit-title');
@@ -263,6 +292,7 @@
 
     function cancel(){
       generation++;
+      dailyVersion++;
       controller.abort();
       pendingChanges.clear();
       sharing.reset();
@@ -277,13 +307,88 @@
       offset=0;
       updateGroupMembers([]);
       list.replaceChildren();
+      daily.hidden=true;
+      dailyDays.replaceChildren();
+      dailyFeedback.textContent='';
+      dailyButton.setAttribute('aria-pressed','false');
       editForm.reset();
       find(`input[name="agenda-filter"][value="${initialFilter}"]`).checked=true;
       newEntry.textContent='Novo compromisso';
-      sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
+      sharingShortcut.hidden=dailyButton.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
+    }
+
+    function renderDaily({entries,from,until,today},center,scrollPosition){
+      const byDay=new Map();
+      for(const entry of entries){
+        if(!byDay.has(entry.date))byDay.set(entry.date,[]);
+        byDay.get(entry.date).push(entry);
+      }
+      const days=document.createDocumentFragment();
+      let reference;
+      for(let value=from;;value=addDays(value,1)){
+        const column=document.createElement('section'),heading=document.createElement('h2');
+        column.className='agenda-calendar-day';
+        heading.textContent=(value===today?'Hoje · ':'')+displayDate(value);
+        const dayName=document.createElement('p');
+        dayName.className='agenda-calendar-weekday';
+        dayName.textContent=weekday.format(new Date(value+'T00:00:00Z'));
+        column.append(heading,dayName);
+        if(value===today)column.dataset.today='true';
+        if(value===center)reference=column;
+        const items=document.createElement('ul');
+        items.className='agenda-calendar-items';
+        for(const entry of byDay.get(value)||[]){
+          const item=document.createElement('li');
+          item.dataset.status=entry.status;
+          const status=document.createElement('span');
+          status.className='agenda-calendar-status';
+          status.textContent=entry.status+'. ';
+          item.append(status);
+          if(entry.time){
+            const time=document.createElement('time');
+            time.dateTime=time.textContent=entry.time;
+            item.append(time);
+          }
+          const description=document.createElement('span');
+          description.textContent=entry.description;
+          item.append(description);
+          items.append(item);
+        }
+        if(items.childElementCount)column.append(items);
+        else{
+          const empty=document.createElement('p');
+          empty.className='agenda-calendar-empty';
+          empty.textContent='Sem compromissos';
+          column.append(empty);
+        }
+        days.append(column);
+        if(value===until)break;
+      }
+      dailyDays.replaceChildren(days);
+      dailyDays.scrollLeft=scrollPosition??(reference.offsetLeft-(dailyDays.clientWidth-reference.offsetWidth)/2);
+    }
+
+    async function loadDaily(center,scrollPosition){
+      const version=++dailyVersion;
+      dailyCenter=center;
+      dailyFeedback.textContent='Carregando calendário…';
+      dailyDays.setAttribute('aria-busy','true');
+      dailyPrevious.disabled=center==='0001-01-01';
+      dailyNext.disabled=center==='9999-12-31';
+      if(scrollPosition===undefined)dailyDays.replaceChildren();
+      try{
+        const result=await api('calendar',{date:center,owner:ownerFilter.value});
+        if(version!==dailyVersion||daily.hidden)return;
+        renderDaily(result,center,scrollPosition);
+        dailyFeedback.textContent='';
+      }catch(error){
+        if(version===dailyVersion&&error.name!=='AbortError')dailyFeedback.textContent=errorMessage(error);
+      }finally{
+        if(version===dailyVersion)dailyDays.removeAttribute('aria-busy');
+      }
     }
 
     function renderEntries(entries,hasMore,filter){
@@ -452,7 +557,8 @@
         updateGroupMembers(result.members);
         offset=targetOffset;
         access.hidden=true;
-        sharingShortcut.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=false;
+        sharingShortcut.hidden=dailyButton.hidden=newEntry.hidden=ownerFilter.hidden=false;
+        content.hidden=!daily.hidden;
         renderEntries(result.entries,result.hasMore,filter);
         feedback.textContent=notice;
       }catch(error){
@@ -521,7 +627,7 @@
 
     function openEdit(item){
       editItem=item;
-      editReminder=item?item.reminder===true:currentFilter()===reminderFilter;
+      editReminder=item?item.reminder===true:daily.hidden&&currentFilter()===reminderFilter;
       const kind=editReminder?'lembrete':'compromisso';
       createId=item?null:crypto.randomUUID();
       editForm.reset();
@@ -552,6 +658,18 @@
 
     find('[data-agenda-connect]').addEventListener('click',openConnection);
     newEntry.addEventListener('click',()=>openEdit(null));
+    dailyButton.addEventListener('click',()=>{
+      const opening=daily.hidden;
+      daily.hidden=!opening;
+      content.hidden=opening;
+      dailyButton.setAttribute('aria-pressed',String(opening));
+      newEntry.textContent=!opening&&currentFilter()===reminderFilter?'Novo lembrete':'Novo compromisso';
+      if(opening)loadDaily(agendaToday.format(new Date()));
+      else dailyVersion++;
+    });
+    find('[data-calendar-today]').addEventListener('click',()=>loadDaily(agendaToday.format(new Date())));
+    dailyPrevious.addEventListener('click',()=>loadDaily(addDays(dailyCenter,-29)));
+    dailyNext.addEventListener('click',()=>loadDaily(addDays(dailyCenter,29)));
     recurring.addEventListener('change',()=>{
       showRecurrence(recurrenceValue.value);
       if(recurring.checked)recurrence.focus();
@@ -583,6 +701,7 @@
         const notice=converting?'Compromisso transformado em lembrete.'
           :changedStart?`Data inicial alterada para ${displayDate(fields.recurrenceStart)}. Vencimentos recalculados.`:'';
         load(editItem?offset:0,notice);
+        if(!daily.hidden)loadDaily(dailyCenter,dailyDays.scrollLeft);
       }catch(error){
         if(error.name!=='AbortError'){
           editFeedback.textContent=changedStart&&sameFrequency&&error.message==='agenda_recurrence_locked'
@@ -604,11 +723,12 @@
     });
 
     function applyFilters(){
-      newEntry.textContent=currentFilter()===reminderFilter?'Novo lembrete':'Novo compromisso';
+      newEntry.textContent=daily.hidden&&currentFilter()===reminderFilter?'Novo lembrete':'Novo compromisso';
       list.replaceChildren();
       pages.hidden=find('#agenda-empty').hidden=true;
       offset=0;
       load();
+      if(!daily.hidden)loadDaily(dailyCenter);
     }
     find('.agenda-filters').addEventListener('change',applyFilters);
     ownerFilter.addEventListener('change',applyFilters);
