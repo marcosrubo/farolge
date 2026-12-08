@@ -637,7 +637,9 @@ Antes de publicar, executar a versão atual de `database/personal-agenda.sql` no
 
 Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. Cada opção abre sua seção em desenvolvimento. O cadastro, a consulta e a comparação de valores financeiros ficam para uma etapa posterior.
 
-**Parametrização**, ao lado de **Finanças**, abre o **Cadastro de Contas**. Todos os membros do grupo podem criar, consultar e alterar as mesmas contas. Cada conta tem nome, tipo, conta mãe e ordem. Deixar **Conta mãe** vazia cria um totalizador final no nível principal. Totalizadoras podem ter contas filhas em qualquer nível. Entrada e Saída são os tipos previstos para lançamentos futuros. A ordem é um inteiro positivo entre contas irmãs. Empates seguem a ordem estável dos identificadores.
+**Parametrização**, ao lado de **Finanças**, abre o **Cadastro de Contas**. Todos os membros do grupo podem criar, consultar e alterar as mesmas contas. Cada conta tem nome, tipo, conta mãe e ordem. Deixar **Conta mãe** vazia cria um totalizador final no nível principal. Totalizadoras podem ter contas filhas em qualquer nível. A ordem é um inteiro positivo entre contas irmãs. Empates seguem a ordem estável dos identificadores.
+
+Quando os lançamentos estiverem disponíveis, contas de **Entrada**, **Saída** e **Totalizador** poderão receber valores diretamente tanto em **Orçamento** quanto em **Realizado**, em qualquer nível válido da hierarquia. O grupo poderá orçar no totalizador e registrar o realizado nas contas de detalhe ou orçar nas contas de detalhe e registrar o realizado no totalizador.
 
 A tabela `ContasFinancas` usa uma referência à conta mãe no mesmo grupo e guarda o nome cifrado pelo servidor. O banco verifica o grupo, impede ciclos e protege alterações simultâneas por revisão. Um grupo individual que já tem contas não pode ser transferido por **Compartilhamento**, assim como ocorre com quem já tem compromissos.
 
