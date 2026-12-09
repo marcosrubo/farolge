@@ -25,6 +25,7 @@ alter table public."CompromissosAgendaPessoal"
   add column if not exists recorrencia text,
   add column if not exists recorrencia_valor integer,
   add column if not exists responsavel_email text,
+  add column if not exists autor_email text,
   add column if not exists compromisso_conjunto boolean not null default false,
   add column if not exists lembrete boolean not null default false,
   add column if not exists recorrencia_inicio date,
@@ -213,6 +214,15 @@ begin
     if not v_listing then return jsonb_build_object('members', v_members); end if;
   end if;
 
+  if p_operation in ('delete', 'update-status', 'convert-reminder', 'edit', 'edit-reminder', 'recurrence-status') then
+    select * into v_item from public."CompromissosAgendaPessoal"
+      where id = p_id and "Grupo" = v_group for update;
+    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    if v_item.autor_email is null or v_item.autor_email <> p_email then
+      return jsonb_build_object('error', 'agenda_not_owner');
+    end if;
+  end if;
+
   if (v_listing or v_reminder or p_operation in ('calendar', 'create', 'edit', 'convert-reminder')) and p_owner is not null and p_owner <> 'group'
     and not exists (select 1 from public."GruposAgendaPessoal" where grupo = v_group and email = p_owner) then
     return jsonb_build_object('error', 'agenda_owner_outside_group');
@@ -296,10 +306,13 @@ begin
   end if;
 
   if p_operation in ('recurrence-dates', 'recurrence-status') then
-    select * into v_item from public."CompromissosAgendaPessoal"
-      where id = p_id and "Grupo" = v_group and (recorrencia_inicio is not null or
-        (p_operation = 'recurrence-dates' and lembrete)) for update;
-    if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    if p_operation = 'recurrence-dates' then
+      select * into v_item from public."CompromissosAgendaPessoal"
+        where id = p_id and "Grupo" = v_group and (recorrencia_inicio is not null or lembrete) for update;
+      if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+    elsif v_item.recorrencia_inicio is null then
+      return jsonb_build_object('error', 'agenda_conflict');
+    end if;
 
     if v_item.lembrete then
       select coalesce(jsonb_agg(jsonb_build_object('date', data_prevista, 'done', realizado,
@@ -366,7 +379,8 @@ begin
     from ordenada
     left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista;
     return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
-      'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao);
+      'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao,
+      'canMaintain', coalesce(v_item.autor_email = p_email, false));
   end if;
 
   if v_reminder or p_operation in ('create', 'edit') then
@@ -385,22 +399,23 @@ begin
         return jsonb_build_object('error', 'invalid_agenda_recurrence_start');
       end if;
       insert into public."CompromissosAgendaPessoal"
-        (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor, responsavel_email, compromisso_conjunto, lembrete, recorrencia_inicio)
+        (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor, responsavel_email,
+          autor_email, compromisso_conjunto, lembrete, recorrencia_inicio)
         values (p_id, v_group, p_date, p_time, p_description, v_status, p_recurrence, p_recurrence_value,
-          nullif(coalesce(p_owner, p_email), 'group'), p_owner is not distinct from 'group', v_reminder, p_recurrence_start)
+          nullif(coalesce(p_owner, p_email), 'group'), p_email, p_owner is not distinct from 'group', v_reminder, p_recurrence_start)
         on conflict (id) do nothing returning * into v_item;
       if not found then
-        if not exists (select 1 from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group) then
-          return jsonb_build_object('error', 'agenda_conflict');
-        end if;
+        select * into v_item from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group;
+        if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
+        if v_item.autor_email is distinct from p_email then return jsonb_build_object('error', 'agenda_not_owner'); end if;
         return jsonb_build_object('saved', true);
       end if;
     else
-      select * into v_item from public."CompromissosAgendaPessoal"
-        where id = p_id and "Grupo" = v_group and revisao = p_revision and lembrete = v_reminder
-          and (recorrencia is null) = (p_recurrence is null) for update;
-      if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
       if v_item.recorrencia is not null and v_status = 'Realizado' then return jsonb_build_object('error', 'agenda_conflict'); end if;
+      if v_item.revisao is distinct from p_revision or v_item.lembrete <> v_reminder
+        or (v_item.recorrencia is null) <> (p_recurrence is null) then
+        return jsonb_build_object('error', 'agenda_conflict');
+      end if;
       v_start := coalesce(p_recurrence_start, v_item.recorrencia_inicio);
       if (v_item.recorrencia, v_item.recorrencia_valor) is distinct from (p_recurrence, p_recurrence_value)
         and exists (select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and realizado) then
@@ -436,6 +451,7 @@ begin
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
+      'canMaintain', coalesce(autor_email = p_email, false),
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
@@ -444,7 +460,7 @@ begin
     from (
       select * from (
         select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
-          responsavel_email, compromisso_conjunto, lembrete, recorrencia_inicio,
+          responsavel_email, autor_email, compromisso_conjunto, lembrete, recorrencia_inicio,
           case when lembrete then 2 when recorrencia is not null then 1 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
             when lembrete then 'Lembrete'

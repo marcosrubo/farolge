@@ -35,6 +35,7 @@
     agenda_owner_outside_group:'O responsável selecionado precisa fazer parte deste grupo.',
     agenda_member_group:'Este e-mail já tem compromissos, contas de Finanças ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
+    agenda_not_owner:'Este compromisso/tarefa pertence ao seu grupo mas, como você não é o proprietário dele, NÃO PODE ALTERÁ-LO!',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
     agenda_optional_time_setup_required:'O banco ainda exige horário. A administração do FAROL precisa aplicar o SQL atualizado da Agenda Pessoal.',
     not_configured:'A conexão Google ainda precisa ser configurada.',
@@ -421,7 +422,7 @@
             dates.push(`Datas que já passaram: ${entry.elapsedDates}`);
             if(entry.nextScheduled)dates.push(`Próxima prevista: ${displayDate(entry.nextScheduled)}`);
             if(entry.nextPending&&entry.nextPending!==entry.nextScheduled)dates.push(`Pendente desde: ${displayDate(entry.nextPending)}`);
-          }else dates.push('Informe a data inicial em Editar.');
+          }else if(entry.canMaintain)dates.push('Informe a data inicial em Editar.');
           details.textContent=dates.join(' · ');
           summary.append(details);
         }
@@ -477,6 +478,13 @@
       return button;
     }
 
+    function allowMaintenance(canMaintain,notice){
+      if(canMaintain===true)return true;
+      if(notice)notice.textContent=messages.agenda_not_owner;
+      else window.alert(messages.agenda_not_owner);
+      return false;
+    }
+
     function openDates(entry){
       datesItem=entry;
       datesOffset=0;
@@ -504,7 +512,7 @@
             (item.previousSchedule?' · Calendário anterior':'');
           row.append(label);
           if(!result.archived&&!result.readOnly)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
-            ()=>setDateStatus(item,result.revision)));
+            ()=>{if(allowMaintenance(result.canMaintain,datesFeedback))setDateStatus(item,result.revision);}));
           datesList.append(row);
         }
         datesFeedback.textContent=result.dates.length?'':'Nenhuma data prevista nesta página.';
@@ -568,7 +576,7 @@
     }
 
     async function changeEntry(entry,buttons,operation,status){
-      if(pendingChanges.has(entry.id)||entry.status===status)return;
+      if(!allowMaintenance(entry.canMaintain)||pendingChanges.has(entry.id)||entry.status===status)return;
       const deleting=operation==='delete';
       if(deleting&&(entry.status!=='Arquivado'||!window.confirm('Excluir definitivamente este compromisso?')))return;
       const session=generation;
@@ -626,6 +634,7 @@
     }
 
     function openEdit(item){
+      if(item&&!allowMaintenance(item.canMaintain))return;
       editItem=item;
       editReminder=item?item.reminder===true:daily.hidden&&currentFilter()===reminderFilter;
       const kind=editReminder?'lembrete':'compromisso';

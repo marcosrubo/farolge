@@ -49,6 +49,7 @@ function makeAgendaStore(config,fetcher,{seal,unseal}){
       }
       if(result?.error==='invalid_agenda'&&['calendar','list-with-reminders','create-reminder','edit-reminder','convert-reminder','recurrence-dates','recurrence-status'].includes(params.p_operation))
         throw fail('agenda_setup_required',503);
+      if(result?.error==='agenda_not_owner')throw fail('agenda_not_owner',403);
       if(result?.error)throw fail(result.error,409);
       if(result?.entries){
         result.entries=result.entries.map(item=>({...item,description:unseal(item.description,config.key,key(item.id))}));

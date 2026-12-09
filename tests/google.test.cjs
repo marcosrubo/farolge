@@ -725,6 +725,28 @@ test('agenda diferencia a exigência antiga de hora de outras falhas de gravaç�
  await assert.rejects(store.personalAgenda(params),{message:'agenda_unavailable',status:503});
 });
 
+test('agenda usa o e-mail da sessão para gravar e avisa quando o banco recusa manutenção por outro membro',async()=>{
+ const h=harness(),email='membro@gmail.com',author='autor@gmail.com',id=crypto.randomUUID();
+ h.setEmail(email);
+ const cookie=sessionCookie(await h.callback(await h.start('personal','',{route:'agenda-pessoal',agendaOnly:true})));
+ const calls=[];
+ h.store.personalAgenda=makeStore(configuration(env),async(url,options)=>{
+  assert.match(url,/\/rpc\/farol_personal_agenda$/);
+  const params=JSON.parse(options.body);
+  calls.push(params);
+  return {ok:true,json:async()=>params.p_operation==='create-reminder'?{saved:true}:{error:'agenda_not_owner'}};
+ }).personalAgenda;
+ const agenda=body=>h.request('personal-agenda',{method:'POST',cookie,body:{expectedEmail:email,id,...body}});
+ assert.equal((await agenda({operation:'create-reminder',description:'Tarefa conjunta',owner:'group',autor_email:author})).status,200);
+ assert.equal(calls[0].p_email,email);
+ assert.equal(calls[0].p_owner,'group');
+ assert.equal(Object.keys(calls[0]).some(key=>key.includes('autor')),false);
+ const denied=await agenda({operation:'update-status',status:'Arquivado',revision:1,p_email:author});
+ assert.equal(denied.status,403);
+ assert.deepEqual(denied.json(),{error:'agenda_not_owner'});
+ assert.equal(calls[1].p_email,email);
+});
+
 test('contas Workspace @escola conectam nas duas opções com autorização apenas da própria conta',async()=>{
  const h=harness(),admin=await h.admin();
  const firstEmail='professora@escola.pr.gov.br',secondEmail='secretaria@escola.pr.gov.br';
