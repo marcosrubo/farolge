@@ -623,6 +623,14 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'convert-reminder',p_id:id,p_revision:2,p_owner:owner});
  assert.equal((await agenda({...conversion,date:'2026-12-07'})).json().error,'invalid_agenda_reminder');
  assert.equal((await agenda({...conversion,revision:undefined})).status,400);
+ for(const form of [dated,reminder,{...dated,operation:'edit',revision:2},
+   {...reminder,operation:'edit-reminder',revision:2},conversion]){
+  assert.equal((await agenda({...form,sharedEditing:'false'})).status,400);
+  for(const sharedEditing of [true,false]){
+   assert.equal((await agenda({...form,sharedEditing})).status,200);
+   assert.equal(calls.at(-1).p_shared_editing,sharedEditing);
+  }
+ }
 });
 
 test('conexão para Finanças usa o grupo da Agenda Pessoal e reabre a rota do bônus',async()=>{

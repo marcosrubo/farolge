@@ -384,7 +384,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-date-time-fields .field:last-child{max-width:100px}
 .agenda-date-time-fields .form-control{-webkit-appearance:none;appearance:none;display:block;box-sizing:border-box;max-width:100%;min-height:44px}
 .agenda-date-time-fields input::-webkit-date-and-time-value{margin:0;text-align:start}
-.agenda-recurrence-toggle{display:flex;align-items:center;gap:7px;margin-bottom:14px}
+.agenda-recurrence-toggle,.agenda-shared-editing{display:flex;align-items:center;gap:7px;margin-bottom:14px}
 #agenda-recurrence-fields{border:1px solid var(--border);border-radius:8px;min-inline-size:0;margin:0 0 14px;padding:10px}
 #agenda-recurrence-fields .field{margin:0}
 .agenda-recurrence-start{grid-column:1/-1}

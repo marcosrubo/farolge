@@ -26,6 +26,7 @@ alter table public."CompromissosAgendaPessoal"
   add column if not exists recorrencia_valor integer,
   add column if not exists responsavel_email text,
   add column if not exists autor_email text,
+  add column if not exists edicao_compartilhada boolean not null default false,
   add column if not exists compromisso_conjunto boolean not null default false,
   add column if not exists lembrete boolean not null default false,
   add column if not exists recorrencia_inicio date,
@@ -149,6 +150,7 @@ grant execute on function public.farol_agenda_indice(date, text, date), public.f
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer);
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer);
 drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text);
+drop function if exists public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean);
 
 create or replace function public.farol_personal_agenda(
   p_email text, p_operation text, p_member text default null,
@@ -156,7 +158,8 @@ create or replace function public.farol_personal_agenda(
   p_id uuid default null, p_date date default null, p_time time default null,
   p_description text default null, p_status text default null, p_revision integer default null,
   p_recurrence text default null, p_recurrence_value integer default null, p_owner text default null,
-  p_recurrence_start date default null, p_done boolean default null
+  p_recurrence_start date default null, p_done boolean default null,
+  p_shared_editing boolean default null
 )
 returns jsonb
 language plpgsql
@@ -221,7 +224,7 @@ begin
     select * into v_item from public."CompromissosAgendaPessoal"
       where id = p_id and "Grupo" = v_group for update;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
-    if v_item.autor_email is not null and v_item.autor_email <> p_email then
+    if not v_item.edicao_compartilhada and v_item.autor_email is not null and v_item.autor_email <> p_email then
       return jsonb_build_object('error', 'agenda_not_owner');
     end if;
   end if;
@@ -259,6 +262,7 @@ begin
         responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
         compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end,
         autor_email = coalesce(autor_email, p_email),
+        edicao_compartilhada = coalesce(p_shared_editing, edicao_compartilhada),
         revisao = revisao + 1
       where id = p_id and "Grupo" = v_group and revisao = p_revision and not lembrete;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
@@ -390,7 +394,7 @@ begin
     left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista;
     return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
       'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao,
-      'canMaintain', v_item.autor_email is null or v_item.autor_email = p_email);
+      'canMaintain', v_item.edicao_compartilhada or v_item.autor_email is null or v_item.autor_email = p_email);
   end if;
 
   if v_reminder or p_operation in ('create', 'edit') then
@@ -410,9 +414,10 @@ begin
       end if;
       insert into public."CompromissosAgendaPessoal"
         (id, "Grupo", "Data", "Hora", "Descrição", "Status", recorrencia, recorrencia_valor, responsavel_email,
-          autor_email, compromisso_conjunto, lembrete, recorrencia_inicio)
+          autor_email, compromisso_conjunto, lembrete, recorrencia_inicio, edicao_compartilhada)
         values (p_id, v_group, p_date, p_time, p_description, v_status, p_recurrence, p_recurrence_value,
-          nullif(coalesce(p_owner, p_email), 'group'), p_email, p_owner is not distinct from 'group', v_reminder, p_recurrence_start)
+          nullif(coalesce(p_owner, p_email), 'group'), p_email, p_owner is not distinct from 'group', v_reminder, p_recurrence_start,
+          coalesce(p_shared_editing, false))
         on conflict (id) do nothing returning * into v_item;
       if not found then
         select * into v_item from public."CompromissosAgendaPessoal" where id = p_id and "Grupo" = v_group;
@@ -436,6 +441,7 @@ begin
           "Status" = case when lembrete then "Status" else v_status end,
           recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, recorrencia_inicio = v_start, revisao = revisao + 1,
           autor_email = coalesce(autor_email, p_email),
+          edicao_compartilhada = coalesce(p_shared_editing, edicao_compartilhada),
           responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
           compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end
         where id = p_id and "Grupo" = v_group and revisao = p_revision
@@ -462,7 +468,8 @@ begin
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
-      'canMaintain', autor_email is null or autor_email = p_email, 'needsOwner', autor_email is null,
+      'canMaintain', edicao_compartilhada or autor_email is null or autor_email = p_email,
+      'needsOwner', autor_email is null, 'sharedEditing', edicao_compartilhada,
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
@@ -471,7 +478,7 @@ begin
     from (
       select * from (
         select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
-          responsavel_email, autor_email, compromisso_conjunto, lembrete, recorrencia_inicio,
+          responsavel_email, autor_email, compromisso_conjunto, lembrete, recorrencia_inicio, edicao_compartilhada,
           case when lembrete then 2 when recorrencia is not null then 1 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
             when lembrete then 'Lembrete'
@@ -494,9 +501,10 @@ begin
 end;
 $$;
 
-revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean)
+revoke all on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean, boolean)
   from public, anon, authenticated;
-grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean)
+grant execute on function public.farol_personal_agenda(text, text, text, text, integer, uuid, date, time, text, text, integer, text, integer, text, date, boolean, boolean)
   to service_role;
 
+notify pgrst, 'reload schema';
 commit;

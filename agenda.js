@@ -199,6 +199,9 @@
           <label class="field">Responsável
             <select class="form-control" name="owner"></select>
           </label>
+          <label class="agenda-shared-editing">
+            <input type="checkbox" name="sharedEditing"> Todos podem editar
+          </label>
           <div id="agenda-scheduling-fields">
             <div class="agenda-datetime agenda-date-time-fields">
               <label class="field" id="agenda-date-field">Data: <input class="form-control" type="date" name="date" min="0001-01-01" max="9999-12-31" required></label>
@@ -268,7 +271,7 @@
     const closeEdit=find('[data-agenda-cancel]');
     const datesDialog=find('#agenda-dates'),datesList=find('#agenda-dates-list'),datesFeedback=find('#agenda-dates-feedback');
     const datesPrevious=find('#agenda-dates-previous'),datesNext=find('#agenda-dates-next'),datesClose=find('#agenda-dates-close');
-    const {date,time,recurring,recurrence,recurrenceValue,recurrenceStart,status:editStatus,owner:editOwner}=editForm.elements;
+    const {date,time,recurring,recurrence,recurrenceValue,recurrenceStart,status:editStatus,owner:editOwner,sharedEditing}=editForm.elements;
     const completeOption=editStatus.querySelector('option[value="Realizado"]');
     const sharing=mountSharing(sharingShortcut,api,()=>email,updateGroupMembers);
 
@@ -648,6 +651,7 @@
       const owner=item?(item.joint?groupOwner:item.owner||''):ownerFilter.value;
       fillOwners(editOwner,owner);
       editOwner.required=!item||Boolean(owner);
+      sharedEditing.checked=item?.sharedEditing===true;
       editFeedback.textContent='';
       editTitle.textContent=(item?'Editar ':'Novo ')+kind;
       save.textContent='Salvar '+kind;
@@ -706,10 +710,11 @@
       try{
         const fields=Object.fromEntries(new FormData(editForm));
         delete fields.recurring;
+        fields.sharedEditing=sharedEditing.checked;
         if(!fields.owner)delete fields.owner;
         if(recurring.checked)fields.recurrenceValue=Number(fields.recurrenceValue);
         const operation=converting?'convert-reminder':(editItem?'edit':'create')+(editReminder?'-reminder':'');
-        const data=converting?{description:fields.description,owner:fields.owner}:fields;
+        const data=converting?{description:fields.description,owner:fields.owner,sharedEditing:fields.sharedEditing}:fields;
         await api(operation,{...data,id:editItem?.id||createId,revision:editItem?.revision});
         edit.close();
         const notice=converting?'Compromisso transformado em lembrete.'

@@ -104,12 +104,15 @@ async function handleAgenda({body,store,email}){
     if(!manualStatuses.includes(status))throw fail('invalid_agenda',400);
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
   }
+  const {sharedEditing}=body;
+  if(sharedEditing!==undefined&&typeof sharedEditing!=='boolean')throw fail('invalid_agenda',400);
+  const editableFields={...ownerParams(body.owner),...(sharedEditing===undefined?{}:{p_shared_editing:sharedEditing})};
   const description=typeof body.description==='string'?body.description.trim():'';
   const validDescription=Boolean(description)&&description.length<=4000&&!description.includes('\0');
   if(reminder){
     if(!validDescription||date!=null||time!=null||recurrence!==null||recurrenceValue!==null||recurrenceStart!==undefined||body.status!==undefined)
       throw fail('invalid_agenda_reminder',400);
-    return store.personalAgenda({...params,p_id:id,p_revision:revision,...ownerParams(body.owner)},description);
+    return store.personalAgenda({...params,p_id:id,p_revision:revision,...editableFields},description);
   }
   const validTime=time==null||time===''||(typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time));
   const recurring=recurrence!==null;
@@ -126,7 +129,7 @@ async function handleAgenda({body,store,email}){
   const schedule=recurring?{p_recurrence:recurrence,p_recurrence_value:recurrenceValue,
     ...(recurrenceStart===undefined?{}:{p_recurrence_start:recurrenceStart})}:{p_date:date};
   return store.personalAgenda({...params,...schedule,p_id:id,p_time:time||null,p_status:status,p_revision:revision,
-    ...ownerParams(body.owner)},description);
+    ...editableFields},description);
 }
 
 module.exports={agendaAccountAllowed,makeAgendaStore,handleAgenda};
