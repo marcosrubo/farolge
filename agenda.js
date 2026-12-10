@@ -36,6 +36,7 @@
     agenda_member_group:'Este e-mail já tem compromissos, contas de Finanças ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_not_owner:'Este compromisso/tarefa pertence ao seu grupo mas, como você não é o proprietário dele, NÃO PODE ALTERÁ-LO!',
+    agenda_owner_required_for_delete:'Salve uma alteração para assumir este registro antes de excluí-lo.',
     agenda_setup_required:'As tabelas da Agenda Pessoal ainda precisam ser preparadas no Supabase.',
     agenda_optional_time_setup_required:'O banco ainda exige horário. A administração do FAROL precisa aplicar o SQL atualizado da Agenda Pessoal.',
     not_configured:'A conexão Google ainda precisa ser configurada.',
@@ -578,6 +579,10 @@
     async function changeEntry(entry,buttons,operation,status){
       if(!allowMaintenance(entry.canMaintain)||pendingChanges.has(entry.id)||entry.status===status)return;
       const deleting=operation==='delete';
+      if(deleting&&entry.needsOwner){
+        window.alert(messages.agenda_owner_required_for_delete);
+        return;
+      }
       if(deleting&&(entry.status!=='Arquivado'||!window.confirm('Excluir definitivamente este compromisso?')))return;
       const session=generation;
       pendingChanges.set(entry.id,buttons);

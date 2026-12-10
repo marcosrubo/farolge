@@ -32,6 +32,9 @@ alter table public."CompromissosAgendaPessoal"
   alter column "Data" drop not null,
   alter column "Hora" drop not null;
 
+update public."CompromissosAgendaPessoal"
+  set autor_email = null where btrim(autor_email) = '';
+
 alter table public."CompromissosAgendaPessoal"
   drop constraint if exists agenda_responsavel_valido,
   add constraint agenda_responsavel_valido check (not compromisso_conjunto or responsavel_email is null),
@@ -218,7 +221,7 @@ begin
     select * into v_item from public."CompromissosAgendaPessoal"
       where id = p_id and "Grupo" = v_group for update;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
-    if v_item.autor_email is null or v_item.autor_email <> p_email then
+    if v_item.autor_email is not null and v_item.autor_email <> p_email then
       return jsonb_build_object('error', 'agenda_not_owner');
     end if;
   end if;
@@ -229,6 +232,9 @@ begin
   end if;
 
   if p_operation = 'delete' then
+    if v_item.autor_email is null then
+      return jsonb_build_object('error', 'agenda_owner_required_for_delete');
+    end if;
     delete from public."CompromissosAgendaPessoal"
       where id = p_id and "Grupo" = v_group and revisao = p_revision and "Status" = 'Arquivado';
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
@@ -237,7 +243,7 @@ begin
 
   if p_operation = 'update-status' then
     update public."CompromissosAgendaPessoal"
-      set "Status" = p_status, revisao = revisao + 1
+      set "Status" = p_status, autor_email = coalesce(autor_email, p_email), revisao = revisao + 1
       where id = p_id and "Grupo" = v_group and revisao = p_revision
         and (p_status = 'Arquivado' or (p_status = 'Realizado' and recorrencia is null));
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
@@ -252,6 +258,7 @@ begin
         "Status" = case when "Status" in ('Realizado', 'Arquivado') then "Status" else 'Agendado' end,
         responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
         compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end,
+        autor_email = coalesce(autor_email, p_email),
         revisao = revisao + 1
       where id = p_id and "Grupo" = v_group and revisao = p_revision and not lembrete;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
@@ -326,7 +333,7 @@ begin
     end if;
 
     if p_operation = 'recurrence-status' then
-      if v_item."Status" = 'Arquivado' or v_item.revisao <> p_revision or p_done is null then
+      if v_item."Status" = 'Arquivado' or v_item.revisao is distinct from p_revision or p_done is null then
         return jsonb_build_object('error', 'agenda_conflict');
       end if;
       v_index := public.farol_agenda_indice(v_item.recorrencia_inicio, v_item.recorrencia, p_date);
@@ -345,6 +352,9 @@ begin
           insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista) values (p_id, v_date)
             on conflict do nothing;
         end if;
+      end if;
+      if v_item.autor_email is null then
+        update public."CompromissosAgendaPessoal" set autor_email = p_email where id = p_id;
       end if;
       return jsonb_build_object('saved', true);
     end if;
@@ -380,7 +390,7 @@ begin
     left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista;
     return jsonb_build_object('dates', v_entries - 20, 'hasMore', jsonb_array_length(v_entries) = 21,
       'archived', v_item."Status" = 'Arquivado', 'revision', v_item.revisao,
-      'canMaintain', coalesce(v_item.autor_email = p_email, false));
+      'canMaintain', v_item.autor_email is null or v_item.autor_email = p_email);
   end if;
 
   if v_reminder or p_operation in ('create', 'edit') then
@@ -425,6 +435,7 @@ begin
         set "Data" = p_date, "Hora" = p_time, "Descrição" = p_description,
           "Status" = case when lembrete then "Status" else v_status end,
           recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, recorrencia_inicio = v_start, revisao = revisao + 1,
+          autor_email = coalesce(autor_email, p_email),
           responsavel_email = case when p_owner is null then responsavel_email else nullif(p_owner, 'group') end,
           compromisso_conjunto = case when p_owner is null then compromisso_conjunto else p_owner = 'group' end
         where id = p_id and "Grupo" = v_group and revisao = p_revision
@@ -451,7 +462,7 @@ begin
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
-      'canMaintain', coalesce(autor_email = p_email, false),
+      'canMaintain', autor_email is null or autor_email = p_email, 'needsOwner', autor_email is null,
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
