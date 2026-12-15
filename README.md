@@ -635,7 +635,7 @@ Antes de publicar, executar a versão atual de `database/personal-agenda.sql` no
 
 **BÔNUS: finanças** fica abaixo de **BÔNUS: agenda pessoal**. A tela usa a conexão Pessoal e o mesmo grupo da Agenda Pessoal. **Compartilhamento** abre a mesma janela nos dois bônus e atualiza a lista em ambos. **Retornar** volta à tela do FAROL GE e **Sair** guarda o bônus aberto para reabrir pelo ícone.
 
-Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. Cada opção abre sua seção em desenvolvimento. O cadastro, a consulta e a comparação de valores financeiros ficam para uma etapa posterior.
+Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. O lançamento manual, a classificação das movimentações importadas, a consulta e a comparação de valores ficam para uma etapa posterior.
 
 **Parametrização**, ao lado de **Finanças**, abre o **Cadastro de Contas**. Todos os membros do grupo podem criar, consultar e alterar as mesmas contas. Cada conta tem nome, tipo, conta mãe e ordem. Deixar **Conta mãe** vazia cria um totalizador final no nível principal. Totalizadoras podem ter contas filhas em qualquer nível. A ordem é um inteiro positivo entre contas irmãs. Empates seguem a ordem estável dos identificadores.
 
@@ -644,3 +644,18 @@ Quando os lançamentos estiverem disponíveis, contas de **Entrada**, **Saída**
 A tabela `ContasFinancas` usa uma referência à conta mãe no mesmo grupo e guarda o nome cifrado pelo servidor. O banco verifica o grupo, impede ciclos e protege alterações simultâneas por revisão. Um grupo individual que já tem contas não pode ser transferido por **Compartilhamento**, assim como ocorre com quem já tem compromissos.
 
 Antes de publicar, executar [finance-accounts.sql](database/finance-accounts.sql) no Supabase exclusivo do FAROL GE, com as tabelas da Agenda Pessoal já instaladas. Publicar com a Política de Privacidade revisão 59 e as variáveis e escopos existentes. Na Vercel, conferir a criação de um totalizador principal, de totalizadores subordinados e de contas de Entrada e Saída. Conferir a ordem e a consulta e edição por outro membro do mesmo grupo. [Consultas recursivas do PostgreSQL](https://www.postgresql.org/docs/18/queries-with.html)
+
+### Carga de extratos OFX
+
+Em **BÔNUS: finanças → Carga → Selecionar pasta**, escolha a pasta **Extratos** no Finder pelo seletor do navegador. **Selecionar arquivos** também aceita vários OFXs. A lista fica em ordem decrescente de nome. Marque os arquivos que deseja importar e clique em **Carregar**. O navegador lê os OFXs selecionados no dispositivo e envia à Vercel somente os dados extraídos necessários ao registro no Supabase. Os arquivos originais permanecem na pasta de origem. Use o formato OFX 1.0.2 em reais, até 512 KB e 2.500 movimentos por arquivo. [Seleção de pasta no navegador](https://developer.mozilla.org/en-US/docs/Web/API/HTMLInputElement/webkitdirectory)
+
+- **`AAAA_MM_cc.ofx`** usa o mês civil das movimentações da conta corrente.
+- **`AAAA_MM_ELO.ofx` e `AAAA_MM_VISA.ofx`** usam o mês previsto do vencimento. As datas gravadas de cada movimento vêm do OFX, inclusive quando são de meses anteriores.
+
+O navegador valida o OFX antes de extrair as linhas. O servidor verifica os campos recebidos antes do primeiro lote. Cada lote de até 25 linhas é gravado em uma transação e aparece na tela após a confirmação. **Cancelar carga** para de enviar novos lotes. O lote em andamento pode concluir e os anteriores ficam gravados. Selecionar o mesmo arquivo novamente retoma a carga. Se a sessão perder a resposta de um lote, a nova leitura verifica o que já foi gravado. Uma versão diferente para a mesma fonte e mês fica bloqueada para conferência.
+
+Os registros são compartilhados pelo grupo da Agenda Pessoal. O navegador calcula chaves derivadas dos campos de identificação da origem bancária e da transação antes de transmiti-los. O banco usa essas chaves para deduplicar e considera também o mês da fatura para cartões, pois o banco pode reutilizar identificadores em faturas diferentes. Descrição, valor e tipo de transação ficam cifrados no Supabase. O saldo da conta corrente fica fora da extração. São armazenados metadados da carga e índices criptográficos para relacionar os movimentos. Os dados importados ficam disponíveis para a classificação e os relatórios futuros.
+
+Para faturas, o dia 10 é o vencimento previsto. A data do débito aparece separadamente quando um extrato completo de c/c tem um único débito no mês da fatura, com bandeira e valor compatíveis. O valor informado no OFX do cartão é usado somente para a chave criptográfica de conferência. Casos sem coincidência inequívoca ficam pendentes. As linhas identificadas como pagamento de fatura ficam marcadas para que os relatórios possam excluir a liquidação dos gastos. As tabelas de carga não atribuem movimentos ao plano de contas.
+
+Para ativar, execute [finance-import.sql](database/finance-import.sql) no Supabase exclusivo do FAROL GE, após as tabelas da Agenda Pessoal. Publique com a Política de Privacidade revisão 63. Na Vercel, confira a seleção da pasta, a gravação, o cancelamento, o reenvio e a data do débito em uma fatura com a c/c do mesmo mês.

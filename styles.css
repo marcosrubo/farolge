@@ -344,6 +344,17 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
   .agenda-heading:has(.agenda-calendar-button){gap:7px}
 }
 .finance-heading{justify-content:flex-start;flex-wrap:wrap}
+#finance-import-dialog{width:min(780px,calc(100% - 28px));max-width:none;max-height:90dvh}
+#finance-import-dialog .dialog-heading h2,#finance-import-dialog .dialog-heading .button{margin:0}
+#finance-import-dialog label.button{position:relative;cursor:pointer}
+#finance-import-dialog label.button:focus-within{outline:2px solid #b18b32;outline-offset:2px}
+#finance-import-dialog input[type=file]{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+#finance-import-dialog fieldset{margin:8px 0;min-width:0;border:1px solid var(--border);border-radius:8px}
+#finance-import-dialog fieldset label{display:flex;align-items:center;gap:8px;min-height:27px;overflow-wrap:anywhere}
+[data-import-list]{max-height:180px;overflow:auto}
+[data-import-log]{max-height:250px;overflow:auto;margin:8px 0}
+[data-import-log] li,[data-import-bills] li{overflow-wrap:anywhere}
+[data-import-log]:empty,[data-import-bills]:empty{display:none}
 #finance-accounts-dialog{max-height:90dvh}
 #finance-accounts-dialog h2,#finance-accounts-dialog .dialog-heading .button{margin:0}
 #finance-accounts-dialog fieldset{min-width:0;margin:0;padding:12px;border:1px solid var(--border);border-radius:8px}

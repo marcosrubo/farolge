@@ -33,7 +33,7 @@
     invalid_agenda_email:'Informe um endereço válido em um dos domínios da lista.',
     invalid_agenda_owner:'Escolha um responsável do grupo.',
     agenda_owner_outside_group:'O responsável selecionado precisa fazer parte deste grupo.',
-    agenda_member_group:'Este e-mail já tem compromissos, contas de Finanças ou participa de outro grupo compartilhado.',
+    agenda_member_group:'Este e-mail já tem compromissos, dados de Finanças ou participa de outro grupo compartilhado.',
     agenda_conflict:'O compromisso foi alterado. Feche a janela e abra o compromisso novamente.',
     agenda_not_owner:'Este compromisso/tarefa pertence ao seu grupo mas, como você não é o proprietário dele, NÃO PODE ALTERÁ-LO!',
     agenda_owner_required_for_delete:'Salve uma alteração para assumir este registro antes de excluí-lo.',
@@ -910,6 +910,7 @@
       <div class="agenda-heading finance-heading">
         <h1 id="agenda-title">Finanças</h1>
         <button id="finance-setup" class="button" type="button" aria-haspopup="dialog" hidden>Parametrização</button>
+        <button id="finance-import" class="button" type="button" aria-haspopup="dialog" hidden>Carga</button>
       </div>
       <p id="finance-feedback" role="status"></p>
       <button id="finance-connect" class="button primary" type="button" hidden>Conectar conta Pessoal</button>
@@ -961,16 +962,19 @@
     const feedback=root.querySelector('#finance-feedback'),content=root.querySelector('#finance-content');
     const connect=root.querySelector('#finance-connect');
     const setup=root.querySelector('#finance-setup');
+    const importButton=root.querySelector('#finance-import');
     const optionsGroup=content.querySelector('.agenda-filters');
     const initialOption=optionsGroup.querySelector('input');
     const title=content.querySelector('#finance-view-title');
     const sharing=mountSharing(sharingShortcut,api,()=>email);
     const accounts=mountFinanceAccounts(root.querySelector('#finance-accounts-dialog'),setup,api);
+    const importer=window.FarolFinanceImport?.mount(root,importButton,api);
 
     function cancel(){
       controller.abort();
       sharing.reset();
       accounts.reset();
+      importer?.reset();
     }
 
     function reset(activeEmail){
@@ -979,7 +983,7 @@
       email=null;
       initialOption.checked=true;
       title.textContent=initialOption.value;
-      sharingShortcut.hidden=content.hidden=setup.hidden=true;
+      sharingShortcut.hidden=content.hidden=setup.hidden=importButton.hidden=true;
       connect.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar as Finanças.':'';
       if(activeEmail)load();
@@ -1010,6 +1014,7 @@
         knownEmail=email=result.email;
         connect.hidden=true;
         sharingShortcut.hidden=content.hidden=setup.hidden=false;
+        importButton.hidden=!importer;
         feedback.textContent='';
       }catch(error){
         if(error.name!=='AbortError')feedback.textContent=errorMessage(error);
