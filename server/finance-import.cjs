@@ -5,6 +5,7 @@ const {normalizeFinanceImport,fail}=require('../finance-ofx.js');
 const operations=['finance-import-prepare','finance-import-save','finance-import-status'];
 const batchSize=25;
 const tokenPurpose='financas.carga.lote';
+const movementKey=(group,source,id)=>`financas.movimento.${group}.${source}.${id}`;
 
 function makeFinanceImportStore(config,fetcher,{seal,unseal}){
   const digest=(purpose,...fields)=>createHmac('sha256',config.key)
@@ -47,7 +48,7 @@ function makeFinanceImportStore(config,fetcher,{seal,unseal}){
             kind:row.cardPayment?'pagamento_cc':row.settlement?'pagamento_cartao':'movimento',
             debitKey:row.cardPayment?digest('financas.valor',group,row.value):null,
             payload:seal({value:row.value,memo:row.memo,type:row.bankType},config.key,
-              `financas.movimento.${group}.${source}.${id}`)
+              movementKey(group,source,id))
           };
         });
         batches.push({
@@ -82,4 +83,4 @@ async function handleFinanceImport({body,store,email}){
   return store.prepareFinanceImport(email,normalizeFinanceImport(name,source,billed,rows));
 }
 
-module.exports={financeImportOperations:operations,makeFinanceImportStore,handleFinanceImport};
+module.exports={financeImportOperations:operations,makeFinanceImportStore,handleFinanceImport,movementKey};

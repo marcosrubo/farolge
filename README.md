@@ -635,7 +635,7 @@ Antes de publicar, executar a versão atual de `database/personal-agenda.sql` no
 
 **BÔNUS: finanças** fica abaixo de **BÔNUS: agenda pessoal**. A tela usa a conexão Pessoal e o mesmo grupo da Agenda Pessoal. **Compartilhamento** abre a mesma janela nos dois bônus e atualiza a lista em ambos. **Retornar** volta à tela do FAROL GE e **Sair** guarda o bônus aberto para reabrir pelo ícone.
 
-Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. O lançamento manual, a classificação das movimentações importadas, a consulta e a comparação de valores ficam para uma etapa posterior.
+Após verificar a conexão Pessoal e carregar o grupo, Finanças abre em **Real X Orç.** e oferece também **Orçamento** e **Realizado**. **Realizado** consulta as movimentações importadas. O lançamento manual, a classificação das movimentações e a comparação com o orçamento ficam para uma etapa posterior.
 
 **Parametrização**, ao lado de **Finanças**, abre o **Cadastro de Contas**. Todos os membros do grupo podem criar, consultar e alterar as mesmas contas. Cada conta tem nome, tipo, conta mãe e ordem. Deixar **Conta mãe** vazia cria um totalizador final no nível principal. Totalizadoras podem ter contas filhas em qualquer nível. A ordem é um inteiro positivo entre contas irmãs. Empates seguem a ordem estável dos identificadores.
 
@@ -661,3 +661,11 @@ Os registros são compartilhados pelo grupo da Agenda Pessoal. O navegador calcu
 Para faturas, o dia 10 é o vencimento previsto. A data do débito aparece separadamente quando um extrato completo de c/c tem um único débito no mês da fatura, com bandeira e valor compatíveis. O valor informado no OFX do cartão é usado somente para a chave criptográfica de conferência. Casos sem coincidência inequívoca ficam pendentes. As linhas identificadas como pagamento de fatura ficam marcadas para que os relatórios possam excluir a liquidação dos gastos. As tabelas de carga não atribuem movimentos ao plano de contas.
 
 Para ativar, execute [finance-import.sql](database/finance-import.sql) no Supabase exclusivo do FAROL GE, após as tabelas da Agenda Pessoal. Publique com a Política de Privacidade revisão 63. Na Vercel, confira a seleção da pasta, a gravação, o cancelamento, o reenvio e a data do débito em uma fatura com a c/c do mesmo mês.
+
+### Relatório de movimentação diária
+
+Abra **Finanças → Realizado**. A consulta começa no mês mais recente com movimentos do grupo e permite escolher outro mês ou filtrar por **Conta corrente**, **Cartão ELO** ou **Cartão VISA**. Os dias mais recentes aparecem primeiro, com descrição, origem e valor de cada movimento. O mês de uma fatura aparece em separado, inclusive quando a linha do cartão é de um mês anterior. Use **Consultar** para atualizar o período após uma nova carga.
+
+Os totais diários mostram créditos, débitos e o valor líquido das movimentações exibidas. As linhas identificadas como pagamento de fatura ficam visíveis e fora desses totais. Movimentos de um extrato parcialmente carregado aparecem com essa indicação. A consulta é paginada em até 100 linhas e identifica quando o total de um dia ainda é um subtotal. Os valores representam os movimentos importados e podem incluir transferências.
+
+Execute [finance-report.sql](database/finance-report.sql) no Supabase do FAROL GE depois de `finance-import.sql`. O SQL cria a consulta de leitura e um índice sobre as tabelas existentes. Publicar com a Política de Privacidade revisão 64. Na Vercel, conferir a consulta por mês e origem, os subtotais na paginação e a indicação dos pagamentos de fatura.

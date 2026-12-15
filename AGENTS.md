@@ -14,6 +14,8 @@ Ler este arquivo e o README.md antes de iniciar trabalho. Este projeto sucede o 
 
 ## Direção confirmada
 
+- Em 15/12/2026, Marcos pediu um relatório geral da movimentação financeira dia a dia. Em Finanças, Realizado consulta os OFXs do grupo pela data original do movimento, com filtro de mês e origem. Mostra os pagamentos de fatura na lista e os exclui dos totais diários para evitar dupla contagem. O mês da fatura aparece separadamente. Aplicar database/finance-report.sql depois de finance-import.sql e publicar com a política revisão 64.
+
 - Em 15/12/2026, Marcos pediu Carga no BÔNUS Finanças ao lado de Parametrização. A pasta Extratos é selecionada pelo navegador, com listagem decrescente pelo nome, progresso e cancelamento entre lotes gravados. Conforme ajuste posterior de Marcos, ler os OFXs localmente no navegador e enviar à Vercel apenas os dados extraídos para gravar as movimentações no Supabase. AAAA_MM_cc é mês civil das movimentações e AAAA_MM_ELO/VISA é mês de vencimento. Preservar data de cada linha. Dia 10 previsto, data efetiva pelo débito correspondente na c/c. Saldos da c/c ficam para os relatórios. Dados pertencem ao grupo. Aplicar database/finance-import.sql e publicar com a política revisão 63.
 
 - Em 08/12/2026, Marcos definiu que as contas totalizadoras de Finanças também poderão receber lançamentos diretos em Orçamento e Realizado, inclusive no nível principal. O orçamento pode ficar no totalizador e o realizado nas contas de detalhe, ou vice-versa. Aplicar a regra ao implementar os lançamentos. A hierarquia do cadastro segue com conta mãe totalizadora.

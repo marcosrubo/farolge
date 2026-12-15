@@ -918,10 +918,11 @@
         <div class="agenda-filters" role="group" aria-label="Opções de finanças">
           ${options.map((option,index)=>`<label><input type="radio" name="finance-view" value="${option}" ${index===0?'checked':''}><span>${option}</span></label>`).join('')}
         </div>
-        <section aria-labelledby="finance-view-title">
+        <section id="finance-placeholder" aria-labelledby="finance-view-title">
           <h2 id="finance-view-title">${options[0]}</h2>
           <p>Em desenvolvimento.</p>
         </section>
+        <section id="finance-report" aria-labelledby="finance-report-title" hidden></section>
       </div>
       <dialog id="finance-accounts-dialog" aria-labelledby="finance-accounts-title">
         <div class="dialog-heading">
@@ -966,15 +967,18 @@
     const optionsGroup=content.querySelector('.agenda-filters');
     const initialOption=optionsGroup.querySelector('input');
     const title=content.querySelector('#finance-view-title');
+    const placeholder=content.querySelector('#finance-placeholder');
     const sharing=mountSharing(sharingShortcut,api,()=>email);
     const accounts=mountFinanceAccounts(root.querySelector('#finance-accounts-dialog'),setup,api);
     const importer=window.FarolFinanceImport?.mount(root,importButton,api);
+    const report=window.FarolFinanceReport?.mount(root.querySelector('#finance-report'),api);
 
     function cancel(){
       controller.abort();
       sharing.reset();
       accounts.reset();
       importer?.reset();
+      report?.reset();
     }
 
     function reset(activeEmail){
@@ -983,6 +987,7 @@
       email=null;
       initialOption.checked=true;
       title.textContent=initialOption.value;
+      placeholder.hidden=false;
       sharingShortcut.hidden=content.hidden=setup.hidden=importButton.hidden=true;
       connect.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar as Finanças.':'';
@@ -1024,6 +1029,10 @@
     connect.addEventListener('click',openConnection);
     optionsGroup.addEventListener('change',event=>{
       title.textContent=event.target.value;
+      const showReport=report&&event.target.value==='Realizado';
+      placeholder.hidden=Boolean(showReport);
+      if(showReport)report.show();
+      else report?.reset();
     });
     view={cancel,reset,unmountSharing:sharing.unmount,get email(){return email;}};
     load();
