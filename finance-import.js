@@ -40,8 +40,15 @@
         <p role="status"></p>
         <ol data-import-log aria-label="Movimentações processadas"></ol>
         <ul data-import-bills aria-label="Confirmação de débitos das faturas"></ul>
+      </dialog>
+      <dialog id="finance-import-complete" aria-labelledby="finance-import-complete-title">
+        <h2 id="finance-import-complete-title">Carga CONCLUÍDA!</h2>
+        <div data-import-result></div>
+        <button class="button primary" type="button" autofocus>OK</button>
       </dialog>`);
     const dialog=root.querySelector('#finance-import-dialog');
+    const completion=root.querySelector('#finance-import-complete');
+    const completionDetails=completion.querySelector('[data-import-result]');
     const find=selector=>dialog.querySelector(selector);
     const folder=find('[data-import-folder]'),picker=find('[data-import-files]');
     const selection=find('[data-import-selection]'),list=find('[data-import-list]'),all=find('[data-import-all]');
@@ -89,11 +96,13 @@
 
     function reset(){
       generation++;
+      if(completion.open)completion.close();
       files=[];
       folder.value=picker.value='';
       list.replaceChildren();
       log.replaceChildren();
       bills.replaceChildren();
+      dialog.append(bills);
       selection.hidden=true;
       status.textContent='';
       setRunning(false);
@@ -103,6 +112,11 @@
     shortcut.addEventListener('click',()=>dialog.showModal());
     close.addEventListener('click',()=>dialog.close());
     dialog.addEventListener('cancel',event=>{if(running)event.preventDefault();});
+    completion.querySelector('button').addEventListener('click',reset);
+    completion.addEventListener('cancel',event=>{
+      event.preventDefault();
+      reset();
+    });
     if(!('webkitdirectory' in folder))folder.parentElement.hidden=true;
     folder.addEventListener('change',()=>select(folder));
     picker.addEventListener('change',()=>select(picker));
@@ -189,6 +203,10 @@
           }
         }catch(error){
           if(active()&&error.name!=='AbortError')addLine(bills,'Não foi possível conferir os débitos das faturas agora.');
+        }
+        if(active()&&!failed){
+          completionDetails.append(bills);
+          completion.showModal();
         }
       }finally{
         if(active())setRunning(false);
