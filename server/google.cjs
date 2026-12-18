@@ -15,6 +15,7 @@ const {handleOverview}=require('./overview.cjs');
 const {makeAgendaStore,handleAgenda,agendaAccountAllowed}=require('./agenda.cjs');
 const {financeAccountOperations,makeFinanceAccountsStore,handleFinanceAccounts}=require('./finance-accounts.cjs');
 const {financeImportOperations,makeFinanceImportStore,handleFinanceImport}=require('./finance-import.cjs');
+const {scheduleStore}=require('./schedule.cjs');
 const {makeFinanceReportStore,handleFinanceReport}=require('./finance-report.cjs');
 const {writeSystemLog}=require('./system-log.cjs');
 const {gmailFailure}=require('./gmail-errors.cjs');
@@ -38,11 +39,11 @@ const SCOPES = ['openid','email','profile',READ_SCOPE,DRIVE_SCOPE];
 const BONUS_ROUTES = new Set(['agenda-pessoal','financas']);
 const ACCESS_LOG_MODULES=new Map([
   ['inicio','Visão GERAL'],['inspetores-monitores','Inspetores/Monitores'],['radar','Radar'],
-  ['institucionais','Demandas INSTITUCIONAIS'],['pessoais','Demandas PESSOAIS'],['bi-seed','BI SEED'],
+  ['institucionais','Demandas INSTITUCIONAIS'],['pessoais','Demandas PESSOAIS'],['bi-seed','BI SEED'],['horario-escolar','HORÁRIO escolar'],
   ['arquivo-morto','Arquivo Morto'],['manutencao-sistema','Manutenção do Sistema'],['configuracoes','Configurações'],
   ['agenda-pessoal','BÔNUS: agenda pessoal'],['financas','BÔNUS: finanças']
 ]);
-const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','inspetores-monitores','manutencao-sistema','configuracoes',...BONUS_ROUTES]);
+const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','horario-escolar','inspetores-monitores','manutencao-sistema','configuracoes',...BONUS_ROUTES]);
 const TYPES = ['general','personal'];
 const personalActions=new Set(['board','thread','demand','inbox','classified','classify','personal-archive','archived','personal-restore','personal-archive-next']);
 const driveReadActions=new Set(['student-import','attendance-import']);
@@ -94,6 +95,7 @@ function makeStore(config,fetcher=fetch) {
     });
     if(!response.ok){
       let code;try {code=(await response.json()).code;}catch{}
+      if(table==='rpc/he_cadastro'&&['42883','PGRST202'].includes(code))throw new Error('setup_required');
       if(table==='EmailsAutorizados'){
         if(['42P01','42703','PGRST204','PGRST205'].includes(code))throw new Error('access_setup_required');
         if(method!=='GET'&&[401,403].includes(response.status))throw Object.assign(new Error('authorized_write_denied'),{status:503});
@@ -109,6 +111,7 @@ function makeStore(config,fetcher=fetch) {
   const query=(owner,type)=>`owner_id=eq.${encodeURIComponent(owner)}&type=eq.${type}`;
   const decode=row=>row && Date.parse(row.expires_at)>Date.now()?unseal(row.payload,config.key,row.id):null;
   return {
+    schedule:scheduleStore(call,config.key,seal,unseal),
     ...makeStudentStore(config,fetcher,{seal,unseal}),
     ...makeAttendanceStore(config,fetcher,{seal,unseal}),
     ...makeAgendaStore(config,fetcher,{seal,unseal}),
@@ -309,7 +312,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
     const accessLog=action==='module-access-log';
     if(!['status','access-denied','start','callback','disconnect','logout',...temporaryPublic].includes(action)
       &&!agenda&&!accessLog&&!actionModules.has(action))return reply(404,{error:'not_found'});
-    const expected=agenda||accessLog||['start','disconnect','logout','demand','classify','personal-archive','personal-restore','personal-archive-next','institutional-move','institutional-labels','occurrence','occurrence-delete','occurrence-edit','active-search-register','active-search-edit','active-search-delete','student-import','attendance-import','authorized-email','temporary-login','temporary-activate','temporary-password','temporary-logout','temporary-confirm','temporary-reset-password'].includes(action)?'POST':'GET';
+    const expected=action==='schedule'||agenda||accessLog||['start','disconnect','logout','demand','classify','personal-archive','personal-restore','personal-archive-next','institutional-move','institutional-labels','occurrence','occurrence-delete','occurrence-edit','active-search-register','active-search-edit','active-search-delete','student-import','attendance-import','authorized-email','temporary-login','temporary-activate','temporary-password','temporary-logout','temporary-confirm','temporary-reset-password'].includes(action)?'POST':'GET';
     if(req.method!==expected){res.setHeader('Allow',expected);return reply(405,{error:'method_not_allowed'});}
     if(!config)return reply(action==='status'?200:503,{
       configured:false,mode:'none',connections:{general:null,personal:null},error:'not_configured',
@@ -552,6 +555,10 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
             const error=temporary||profiles.general||(personal&&personal.user.email!==FIXED_AUTHORIZED_EMAIL)||schoolActions.has(action)||action==='overview'?'module_forbidden':'admin_required';
             return reply(403,{error});
           }
+          if(action==='schedule'){
+            const data=await store.schedule(body);
+            return reply(data.error?409:200,data);
+          }
           if(settingsActions.has(action)){
             if(action==='temporary-confirm'){
               if(Object.keys(body).some(key=>!['type','id'].includes(key)))return reply(400,{error:'invalid_temporary_user'});
@@ -638,7 +645,7 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
         } catch(error) {
           if(error.message==='access_denied')return reply(403,{error:'access_denied',email:error.email,type:error.type||actionMailbox(action)});
           if(['access_setup_required','access_unavailable'].includes(error.message))return reply(503,{error:error.message});
-          const known=['account_changed','invalid_demand','invalid_column','invalid_page','invalid_thread','not_found','conflict','invalid_provider','invalid_classification','invalid_archive','archive_label_missing','classify_scope','labels_missing','not_inbox','classification_unconfirmed','institutional_scope','invalid_institutional','listing_limit','folder_missing','folder_ambiguous','drive_incomplete','invalid_occurrence','invalid_active_search','active_search_author_required','active_search_missing','active_search_edit_forbidden','occurrence_missing','occurrence_edit_forbidden','student_missing','invalid_import','file_outside_folder','file_changed','unsupported_file','file_too_large','pdf_layout','pdf_runtime_unavailable','storage_access_denied','student_schema_invalid','storage_unavailable','import_unconfirmed','author_required','author_changed','author_profile_required','invalid_authorized_email','email_exists','authorized_write_denied','attendance_setup_required','attendance_layout','attendance_filename','file_download_denied','invalid_period','analysis_limit','invalid_temporary_user','temporary_activation_unavailable','temporary_reset_unavailable','temporary_password_length','temporary_password_confirmation'];
+          const known=['invalid_schedule','account_changed','invalid_demand','invalid_column','invalid_page','invalid_thread','not_found','conflict','invalid_provider','invalid_classification','invalid_archive','archive_label_missing','classify_scope','labels_missing','not_inbox','classification_unconfirmed','institutional_scope','invalid_institutional','listing_limit','folder_missing','folder_ambiguous','drive_incomplete','invalid_occurrence','invalid_active_search','active_search_author_required','active_search_missing','active_search_edit_forbidden','occurrence_missing','occurrence_edit_forbidden','student_missing','invalid_import','file_outside_folder','file_changed','unsupported_file','file_too_large','pdf_layout','pdf_runtime_unavailable','storage_access_denied','student_schema_invalid','storage_unavailable','import_unconfirmed','author_required','author_changed','author_profile_required','invalid_authorized_email','email_exists','authorized_write_denied','attendance_setup_required','attendance_layout','attendance_filename','file_download_denied','invalid_period','analysis_limit','invalid_temporary_user','temporary_activation_unavailable','temporary_reset_unavailable','temporary_password_length','temporary_password_confirmation'];
           if(known.includes(error.message))return reply(error.status||503,{error:error.message});
           if(error.message==='setup_required')return reply(503,{error:'setup_required'});
           if(error.response?.status===401 || error.response?.data?.error==='invalid_grant')return reply(401,{error:'login_required'});

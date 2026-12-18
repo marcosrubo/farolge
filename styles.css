@@ -441,3 +441,39 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
   .agenda-entry-actions{gap:4px}
   .agenda-entry-actions .button{padding-inline:6px;font-size:11px}
 }
+
+/* HORÁRIO escolar */
+#schedule-board{min-width:0;max-width:1280px;margin:auto}
+#schedule-board :is(.he-actions,.he-line,form){display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#schedule-board .he-line{justify-content:space-between;align-items:center;margin-bottom:16px}
+#schedule-board .he-panel{background:white;border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,26px);margin-top:14px;min-width:0}
+#schedule-board h2{font-size:19px;margin:0 0 18px;color:var(--green)}
+#schedule-board h3{font-size:16px;margin:16px 0}
+#schedule-board :is(button,summary){background:white;color:var(--green);border:1px solid #d5e1d9;border-radius:9px;font-weight:600;cursor:pointer;padding:9px 13px}
+#schedule-board :is(button:hover,summary:hover){background:#edf5ee}
+#schedule-board button.he-active{color:white;background:var(--green);border-color:var(--green)}
+#schedule-board button[data-action=delete]{color:#9d3c33}
+#schedule-board label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0;max-width:100%;width:fit-content}
+#schedule-board :is(select,input){font-size:14px;font-weight:400;min-width:0;max-width:100%;background:white;color:#253d34;border:1px solid #c7d5cc;border-radius:8px;padding:9px;min-height:40px}
+#schedule-board input[type=number]{width:10em}
+#schedule-board form{padding:16px;background:#f3f7f2;border-radius:12px;gap:14px;margin:12px 0 20px}
+#schedule-board form label:first-child{flex:1 1 210px}
+#schedule-board .he-scroll{overflow:auto}
+#schedule-board table{width:100%;border-collapse:collapse;text-align:left}
+#schedule-board th{color:#53675c;font-size:13px;background:#f6f8f5}
+#schedule-board :is(td,th){padding:11px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#schedule-board td button{font-size:13px;padding:6px 10px}
+#schedule-board [data-link] label{font-size:0;gap:0}
+#schedule-board [data-link] select{width:clamp(165px,23vw,340px)}
+#schedule-board :is(details,.he-groups){margin:15px 0}
+#schedule-board .he-groups small{display:block;font-size:11px;opacity:.85}
+#schedule-board .he-turns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:20px}
+#schedule-board .he-actions+.he-line{margin-top:20px}
+#schedule-board [role=status]:not(:empty){padding:12px 0 0;color:var(--green)}
+#schedule-board [role=status].he-error{color:#9d3c33}
+#schedule-board .he-empty{padding:25px 10px;text-align:center;color:#526559}
+@media(max-width:600px){
+ #schedule-board :is(td,th){padding:8px;min-width:85px}
+ #schedule-board form label{width:100%}
+ #schedule-board .he-tabs button{flex:auto}
+}

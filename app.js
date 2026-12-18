@@ -5,6 +5,7 @@ const icons = {
   inicio:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   demandas:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
   radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 7-7"/><circle cx="12" cy="12" r="1"/>',
+  horario:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   indicadores:'<path d="M4 20V10m6 10V4m6 16v-7m5 7H2"/>',
   equipe:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m1-16a3 3 0 0 1 0 6m3 10v-2a6 6 0 0 0-3-5"/>',
   arquivo:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9m-9 4h4"/>',
@@ -18,6 +19,7 @@ const modules = [
   {id:'institucionais',icon:'demandas',label:'Demandas INSTITUCIONAIS'},
   {id:'pessoais',icon:'demandas',label:'Demandas PESSOAIS'},
   {id:'bi-seed',icon:'indicadores',label:'BI SEED'},
+  {id:'horario-escolar',icon:'horario',label:'HORÁRIO escolar'},
   {id:'arquivo-morto',icon:'arquivo',label:'Arquivo Morto'},
   {id:'manutencao-sistema',icon:'manutencao',label:'Manutenção do Sistema'},
   {id:'configuracoes',icon:'configuracoes',label:'Configurações'}
@@ -91,6 +93,7 @@ function renderDevelopment(id){
 }
 
 function render(){
+  window.FarolSchedule?.unmount();
   window.FarolAgenda?.unmount();
   document.querySelector('html').setAttribute('data-agenda-exited',String(agendaExited));
   document.querySelector('#agenda-exit-notice').hidden=!agendaExited;
@@ -145,6 +148,11 @@ function render(){
     return;
   }
   main.classList.toggle('radar-workspace',selected.id==='radar'&&!analysis&&!activeSearch);
+  if(selected.id==='horario-escolar'){
+    main.innerHTML='<section class="demands-workspace" id="schedule-board"></section>';
+    window.FarolSchedule?.mount(document.querySelector('#schedule-board'));
+    return;
+  }
   main.innerHTML=activeSearch?'<section id="active-search-board" class="demands-workspace"></section>':analysis?'<section id="attendance-analysis-board" class="demands-workspace"></section>':selected.id==='inicio'?'<section class="demands-workspace" id="overview-board"></section>':selected.id==='pessoais'?`<section class="demands-workspace"><h1>Demandas PESSOAIS</h1><p class="demand-intro">Acompanhe o que espera de outras pessoas, suas pendências e seus compromissos. Os e-mails são organizados pelos três marcadores da conta Pessoal; cada conversa tem prazo e conclusão compartilhados, com responsável por categoria. Ao classificar, a mensagem sai da entrada e fica em Despachadas e nas categorias escolhidas.</p><div id="demands-board"></div></section>`:selected.id==='institucionais'?`<section class="demands-workspace"><h1>Demandas INSTITUCIONAIS</h1><p class="demand-intro">Organize as mensagens da conta GERAL em Caixa de Entrada, Classificadas, Anuais e Arquivadas. Para classificar uma mensagem, confirme sua data limite de execução.</p><div id="institutional-board"></div></section>`:selected.id==='inspetores-monitores'?'<section id="students-board" class="demands-workspace"></section>':selected.id==='arquivo-morto'?'<section id="archive-inbox-board" class="demands-workspace"></section>':selected.id==='manutencao-sistema'?'<section id="maintenance-board" class="demands-workspace"></section>':selected.id==='configuracoes'?'<section id="authorized-users-board" class="demands-workspace"></section>':selected.id==='radar'?renderRadar():renderDevelopment(selected.id);
   if(activeSearch)window.FarolActiveSearch?.mount(document.querySelector('#active-search-board'));
   if(analysis)window.FarolAttendanceAnalysis?.mount(document.querySelector('#attendance-analysis-board'));

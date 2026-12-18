@@ -477,7 +477,7 @@ test('Marcos recebe todos os módulos e registra ocorrências com as duas conex�
   assert.equal((await h.request('students',{cookie:credentials,query})).json().error,'module_forbidden');
   assert.equal((await h.request('occurrence',{cookie:credentials,method:'POST',body})).json().error,'module_forbidden');
  }
- assert.equal((await h.request('status',{cookie})).json().modules.length,9);
+ assert.equal((await h.request('status',{cookie})).json().modules.length,10);
  assert.equal((await h.request('students',{cookie,query})).status,200);
  assert.equal((await h.request('occurrence',{cookie,method:'POST',body:{...body,authorMailbox:GENERAL_EMAIL}})).status,200);
  assert.equal((await h.request('occurrence',{method:'POST',cookie,body,origin:'https://elsewhere.invalid'})).status,403);
@@ -781,7 +781,7 @@ test('contas Workspace @escola conectam nas duas opções com autorização apen
  assert.equal((await h.request('status',{cookie:admin.general.cookie+'; '+personal.cookie})).json().modules.length,1);
  await h.request('disconnect',{method:'POST',cookie,body:{type:'general'}});
  assert.equal((await h.request('status',{cookie})).json().mode,'personal');
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
 });
 
 test('conta escolar exige domínio de e-mail exato e identidade Workspace validada pelo Google',async()=>{
@@ -1184,7 +1184,7 @@ test('Pessoal institucional usa o cadastro por e-mail e a caixa própria, com re
  assert.equal((await h.request('students',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,200);
  assert.equal((await h.request('inspector-occurrences',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,200);
  assert.equal((await h.request('authorized-emails',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,409);
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
  profile.permissions=[];
  assert.equal((await h.request('inspector-occurrences',{cookie,query:'?mailbox='+GENERAL_EMAIL})).json().error,'module_forbidden');
  assert.equal((await h.request('board',{cookie,query:'?column=0&mailbox='+email})).json().error,'module_forbidden');
@@ -1308,7 +1308,7 @@ test('concede módulos pela Geral ou Pessoal, dá prioridade à Geral e isola a 
  personalProfile.permissions=[];
  assert.equal((await h.request('institutional',{cookie,query:query(GENERAL_EMAIL)})).json().error,'module_forbidden');
  assert.deepEqual((await h.request('status',{cookie})).json().modules,[]);
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
 });
 
 test('Visão GERAL usa cada conta ativa para seu total, preservando a fonte escolar das ocorrências',async()=>{
@@ -1522,4 +1522,36 @@ test('Busca Ativa aplica as permissões de consulta, alteração e exclusão sep
  assert.deepEqual(editors,[{emails:[email]},{all:true},{all:true},{emails:[email]},{all:true}]);
  profile.permissions=[];
  assert.equal((await list(teacher.cookie)).status,403);
+});
+
+test('HORÁRIO escolar exige permissão atual e origem do FAROL a cada gravação',async()=>{
+ const h=harness(),email='teste@escola.pr.gov.br';
+ const profile={id:temporaryId,Nome:'Pessoa fictícia',email,permissions:['horario-escolar']};
+ h.store.getRegisteredUser=async address=>address===email?profile:null;
+ h.setIdentity({hd:'escola.pr.gov.br'});
+ h.setScopes('openid email profile');
+ const {cookie}=await h.login(email);
+ let calls=0;
+ h.store.schedule=async()=>{calls++;return {parametros:{maximo:2}};};
+ const save=origin=>h.request('schedule',{method:'POST',cookie,origin,body:{type:'general',op:'parametros',versao:0,maximo:2}});
+ assert.equal((await save('https://outro.invalid')).status,403);
+ assert.equal((await save()).status,200);
+ profile.permissions=['bi-seed'];
+ assert.equal((await save()).status,403);
+ assert.equal(calls,1);
+});
+
+test('HORÁRIO escolar cifra os dados de professor e valida as operações',async()=>{
+ const store=makeStore(configuration(env),async(url,options)=>{
+   assert.equal(new URL(url).pathname,'/rest/v1/rpc/he_cadastro');
+   const {p}=JSON.parse(options.body);
+   assert.deepEqual(Object.keys(p).sort(),['dados','op','versao']);
+   assert.ok(!p.dados.includes('Docente fictícia'));
+   return {ok:true,status:200,json:async()=>({professores:[{id:1,dados:p.dados}]})};
+ });
+ const teacher={nome:'Docente fictícia',apelido:'Teste'};
+ assert.deepEqual((await store.schedule({op:'professores',...teacher,versao:0})).professores,[{id:1,...teacher}]);
+ for(const args of [{op:'grades',turma:1,disciplina:2,aulas:0},{op:'excluir',tabela:'turnos',id:1},{op:'parametros',maximo:1.5},{op:'professores',nome:' ',apelido:'Teste'}]){
+   await assert.rejects(store.schedule({...args,versao:0}),/invalid_schedule/);
+ }
 });

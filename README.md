@@ -5,7 +5,7 @@ Protótipo para apresentar a proposta da plataforma à equipe da escola. Fronten
 ## Estrutura atual para apresentação
 
 - Logos da plataforma e do colégio, com o nome da instituição em três linhas.
-- Menu: Visão GERAL, Inspetores/Monitores, Radar, Demandas INSTITUCIONAIS, Demandas PESSOAIS e BI SEED; abaixo do divisor ficam Arquivo Morto, Manutenção do Sistema e Configurações. Inspetores/Monitores apresenta alunos e registro manual de ocorrências. Manutenção do Sistema lista os nomes de arquivos da pasta FarolGE/FaltasSemanais da conta GERAL, conforme a seção ao final.
+- Menu: Visão GERAL, Inspetores/Monitores, Radar, Demandas INSTITUCIONAIS, Demandas PESSOAIS, BI SEED e HORÁRIO escolar; abaixo do divisor ficam Arquivo Morto, Manutenção do Sistema e Configurações. Inspetores/Monitores apresenta alunos e registro manual de ocorrências. Manutenção do Sistema lista os nomes de arquivos da pasta FarolGE/FaltasSemanais da conta GERAL, conforme a seção ao final.
 - As opções mostram “Meu espaço / nome da opção”. Radar também apresenta o fluxo solicitado: RCO, SINAN, SERP, ATAS, Busca ATIVA e Alunos convergem para ANÁLISES, com saídas DOSSIÊ individual e Relação diária de FALTAS.
 - BI SEED e Configurações exibem “em Desenvolvimento” e os textos definidos por Marcos em 06/11/2026. A Visão GERAL apresenta os totais de mensagens dos marcadores da Escola e Pessoal descritos ao final deste README. BI SEED apresenta o texto sobre os indicadores/resumos previstos para uma visão simplificada da situação da escola.
 - O menu destaca a opção ativa e o título da aba acompanha a seleção.
@@ -669,3 +669,15 @@ Abra **Finanças → Realizado**. A consulta começa no mês mais recente com mo
 Os totais diários mostram créditos, débitos e o valor líquido das movimentações exibidas. As linhas identificadas como pagamento de fatura ficam visíveis e fora desses totais. Movimentos de um extrato parcialmente carregado aparecem com essa indicação. A consulta é paginada em até 100 linhas e identifica quando o total de um dia ainda é um subtotal. Os valores representam os movimentos importados e podem incluir transferências.
 
 Execute [finance-report.sql](database/finance-report.sql) no Supabase do FAROL GE depois de `finance-import.sql`. O SQL cria a consulta de leitura e um índice sobre as tabelas existentes. Publicar com a Política de Privacidade revisão 64. Na Vercel, conferir a consulta por mês e origem, os subtotais na paginação e a indicação dos pagamentos de fatura.
+
+## HORÁRIO escolar — Thiago Terra
+
+Antes de publicar, execute [module-access.sql](database/module-access.sql) atualizado e depois [schedule.sql](database/schedule.sql) no Supabase exclusivo do FAROL GE. Publique com a revisão 65 da política. O módulo aparece abaixo de BI SEED. As duas conexões administrativas têm acesso. Para outros usuários, marque **HORÁRIO escolar** em Configurações. A permissão dá leitura e edição de todos os cadastros dessa escola. Não conceda a outras escolas.
+
+1. Cadastre professores com nome e apelido e disciplinas com nome e abreviação. Confira as 18 turmas. Os turnos e horários são consultados na tela e mantidos nas tabelas he_turnos e he_horarios.
+2. Em Grades, escolha turno e turma e informe as aulas semanais de cada disciplina.
+3. Crie um cenário por turno com a data de início. Escolha o professor de cada disciplina por turma. Cada seleção é salva automaticamente. Sem vínculo remove a atribuição.
+4. Copiar cenário duplica carga e vínculos no mesmo turno. Atualizar pela grade substitui a carga apenas no cenário selecionado, preservando atribuições de pares turma/disciplina que permanecerem. Nomes de turmas, professores e disciplinas são compartilhados. Não é possível trocar o turno de uma turma vinculada a cenários.
+5. Parâmetros guarda o máximo diário por professor e turma, inicialmente 2. Geração e relatório ficam para a próxima etapa.
+
+O servidor verifica a permissão a cada operação e cifra nome e apelido com a chave já existente. A função he_cadastro grava cada operação em uma transação e confere a versão global. Se outro usuário salvou, atualize antes de editar. Na Vercel, confira o cadastro, a cópia, a edição independente dos vínculos e o acesso em celular.

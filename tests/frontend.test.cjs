@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const adminEmail='marcos.rubo@gmail.com';
-const adminModules=['inicio','radar','inspetores-monitores','bi-seed','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
+const adminModules=['inicio','radar','inspetores-monitores','bi-seed','horario-escolar','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
 function ui(status={configured:false,connections:{general:null,personal:null}},search='',modules={},hash='#radar'){
  const nodes=new Map();
  const make=()=>({hidden:false,textContent:'',innerHTML:'',disabled:false,classList:{toggle(){}},listeners:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},focus(){document.activeElement=this;},contains(node){return node===this;},addEventListener(name,fn){this.listeners[name]=fn;},showModal(){this.open=true;},close(){this.open=false;}});
@@ -224,11 +224,11 @@ test('configuração ausente mantém ambas indisponíveis sem simular conexão',
 });
 test('sem identificação, hashes diretos não abrem módulos restritos',async()=>{
  const h=ui({configured:true,connections:{general:null,personal:null},modules:[]});await settle();
- for(const route of ['inicio','radar','analise-faltas','busca-ativa','institucionais','pessoais','inspetores-monitores','configuracoes']){
+ for(const route of ['inicio','radar','analise-faltas','busca-ativa','horario-escolar','institucionais','pessoais','inspetores-monitores','configuracoes']){
   h.context.location.hash='#'+route;h.window.listeners.hashchange();
   assert.match(h.get('#main').innerHTML,/<section class="development-content module-unavailable"[^>]*><h1[^>]*>[^<]+<\/h1><h2>Módulo indisponível/);
   assert.ok(h.get('#navigation').innerHTML.includes('href="#bi-seed"'));
-  assert.equal((h.get('#navigation').innerHTML.match(/<a /g)||[]).length,9);
+  assert.equal((h.get('#navigation').innerHTML.match(/<a /g)||[]).length,10);
  }
 });
 test('desconectar Geral preserva Pessoal e a explicação do módulo',async()=>{
@@ -598,8 +598,8 @@ test('Arquivo Morto fica abaixo do divisor, acima da Manutenção, e Cancelar vo
  const h=ui({configured:true,connections:{},modules:['arquivo-morto','radar']},'',{FarolArchiveInbox:archive});
  await settle();
  const navigation=h.get('#navigation').innerHTML;
- assert.deepEqual([...navigation.matchAll(/class="nav-divider"|href="#([^"]+)"/g)].map(match=>match[1]||'divisor').slice(-5),
-  ['bi-seed','divisor','arquivo-morto','manutencao-sistema','configuracoes']);
+ assert.deepEqual([...navigation.matchAll(/class="nav-divider"|href="#([^"]+)"/g)].map(match=>match[1]||'divisor').slice(-6),
+  ['bi-seed','horario-escolar','divisor','arquivo-morto','manutencao-sistema','configuracoes']);
  const cancel=h.get('#archive-inbox-back');
  h.get('#main').contains=node=>node===cancel;
  h.context.location.hash='#arquivo-morto';
@@ -752,4 +752,35 @@ test('Pessoal de Marcos tem atalho para consultar buscas sem abrir os demais rec
  h.context.location.hash='#analise-faltas';
  h.window.listeners.hashchange();
  assert.match(h.get('#main').innerHTML,/Módulo indisponível/);
+});
+
+test('HORÁRIO escolar filtra o turno, exibe a carga e copia o cenário sem reenviar os vínculos',async()=>{
+ const data={
+   professores:[{id:1,nome:'João <teste>',apelido:'J'}],disciplinas:[{id:1,nome:'Arte'}],
+   turmas:[{id:1,turno:1,nome:'8A'},{id:2,turno:2,nome:'6B'}],
+   turnos:[{id:1,nome:'Manhã'},{id:2,nome:'Tarde'}],horarios:[],parametros:{versao:7,maximo:2},
+   grades:[{id:1,turma:1,disciplina:1,aulas:5}],
+   cenarios:[{id:12,nome:'Início',inicio:'2027-02-04',turno:1}],
+   vinculos:[{id:31,cenario:12,turma:1,disciplina:1,professor:1,aulas:3}]
+ };
+ const listeners={},window={},calls=[];
+ const root={querySelector:()=>({focus(){}}),addEventListener:(event,fn)=>listeners[event]=fn};
+ const click=(action,id)=>listeners.click({target:{closest:()=>({dataset:{action,id}})}});
+ vm.runInNewContext(fs.readFileSync('schedule.js','utf8'),{window,AbortController,
+   FormData:class{constructor(fields){return Object.entries(fields);}},
+   fetch:async(url,opts)=>{calls.push(JSON.parse(opts.body));return {ok:true,json:async()=>data};}
+ });
+ window.FarolSchedule.mount(root);
+ await settle();
+ assert.match(root.innerHTML,/João &lt;teste&gt;/);
+ click('tab','grades');
+ assert.match(root.innerHTML,/5 aulas semanais/);
+ click('tab','cenarios');
+ assert.match(root.innerHTML,/3 aulas semanais/);
+ assert.doesNotMatch(root.innerHTML,/6B/);
+ click('copy','12');
+ listeners.submit({preventDefault(){},target:{nome:'Março',inicio:'2027-03-01'}});
+ await settle();
+ assert.deepEqual(calls[1],{op:'cenarios',nome:'Março',inicio:'2027-03-01',turno:1,origem:12,type:'general',versao:7});
+ window.FarolSchedule.unmount();
 });
