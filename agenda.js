@@ -648,7 +648,8 @@
       const kind=editReminder?'lembrete':'compromisso';
       createId=item?null:crypto.randomUUID();
       editForm.reset();
-      const owner=item?(item.joint?groupOwner:item.owner||''):ownerFilter.value;
+      const defaultOwner=editReminder?ownerFilter.value:email;
+      const owner=item?(item.joint?groupOwner:item.owner||''):defaultOwner;
       fillOwners(editOwner,owner);
       editOwner.required=!item||Boolean(owner);
       sharedEditing.checked=item?.sharedEditing===true;
