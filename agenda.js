@@ -152,8 +152,7 @@
     let datesItem=null,datesVersion=0,datesOffset=0,datesSaving=false;
     let dailyCenter='',dailyVersion=0;
     const pendingChanges=new Map();
-    const mobile=window.matchMedia?.('(max-width:600px), (max-width:950px) and (hover:none) and (pointer:coarse)').matches;
-    const initialFilter=mobile?'Atrasado/Agendado':'Todos';
+    const initialFilter='Atrasado/Agendado';
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
