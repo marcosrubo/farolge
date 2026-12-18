@@ -672,7 +672,7 @@ Execute [finance-report.sql](database/finance-report.sql) no Supabase do FAROL G
 
 ## HORÁRIO escolar — Thiago Terra
 
-Antes de publicar, execute [module-access.sql](database/module-access.sql) atualizado e depois [schedule.sql](database/schedule.sql) no Supabase exclusivo do FAROL GE. Publique com a revisão 65 da política. O módulo aparece abaixo de BI SEED. As duas conexões administrativas têm acesso. Para outros usuários, marque **HORÁRIO escolar** em Configurações. A permissão dá leitura e edição de todos os cadastros dessa escola. Não conceda a outras escolas.
+Antes de publicar, execute [module-access.sql](database/module-access.sql) atualizado e depois [schedule.sql](database/schedule.sql) no Supabase exclusivo do FAROL GE. Publique com a revisão 66 da política. O módulo aparece abaixo de BI SEED. Somente a conexão Pessoal verificada de adriana.morais@escola.pr.gov.br ou marcos.rubo@escola.pr.gov.br dá acesso. Geral, sessões temporárias, acesso administrativo e permissões antigas não liberam o módulo. A regra é verificada no servidor a cada consulta e gravação, sem depender de Configurações. A mudança de acesso dispensa nova migração.
 
 1. Cadastre professores com nome e apelido e disciplinas com nome e abreviação. Confira as 18 turmas. Os turnos e horários são consultados na tela e mantidos nas tabelas he_turnos e he_horarios.
 2. Em Grades, escolha turno e turma e informe as aulas semanais de cada disciplina.

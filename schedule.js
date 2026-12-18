@@ -106,7 +106,7 @@ window.FarolSchedule=(()=>{
       try{
         const res=await fetch('/api/google/schedule',{method:'POST',signal,credentials:'same-origin',cache:'no-store',
           headers:{'Content-Type':'application/json','X-Farol-Request':'1'},
-          body:JSON.stringify({...data,type:'general',versao:db?.parametros.versao})});
+          body:JSON.stringify({...data,type:'personal',versao:db?.parametros.versao})});
         if(signal.aborted)return;
         if([401,403].includes(res.status)){
           db=edit=copy=null;

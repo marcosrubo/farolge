@@ -24,7 +24,7 @@ const modules = [
   {id:'manutencao-sistema',icon:'manutencao',label:'Manutenção do Sistema'},
   {id:'configuracoes',icon:'configuracoes',label:'Configurações'}
 ];
-window.FarolMenuModules=modules;
+window.FarolMenuModules=modules.filter(item=>item.id!=='horario-escolar');
 let archiveReturnHash='';
 let agendaReturnHash='';
 let agendaExited=false;
@@ -208,6 +208,7 @@ function setupEmailConnections(){
   function clearConnection(type){
     window.FarolActiveSearch?.connectionChanged(null);
     activeEmails[type]=null;
+    if(type==='personal'&&allowedModules.delete('horario-escolar'))render();
     if(type==='personal'){window.FarolAgenda?.connectionChanged(null);window.FarolArchiveInbox?.connectionChanged(null);window.FarolDemands?.connectionChanged(null);window.FarolStudents?.personalConnectionChanged?.(null);}
     else{window.FarolInstitutional?.connectionChanged(null);window.FarolMaintenance?.connectionChanged(null);window.FarolStudents?.connectionChanged?.(null);window.FarolAuthorizedUsers?.connectionChanged(null);window.FarolAttendanceAnalysis?.connectionChanged(null);}
     window.FarolOverview?.connectionChanged(type,null);
@@ -228,6 +229,7 @@ function setupEmailConnections(){
     const identityKey=user?'temporary:'+user.id:googleUsers.some(Boolean)
       ?'google:'+JSON.stringify(googleUsers.map(profile=>profile?[profile.id,profile.email]:null)):null;
     const next=new Set(Array.isArray(result?.modules)?result.modules:[]);
+    if(user||!result?.connections?.personal?.email||result.connections.personal.agendaOnly)next.delete('horario-escolar');
     if(!identityKey)next.add('bi-seed');
     if(identityKey!==moduleUserKey||!next.has('inicio'))overviewSelected=false;
     const consultOnly=result?.activeSearchConsultOnly===true;
@@ -402,6 +404,7 @@ function setupEmailConnections(){
       try {
         ++statusVersion;
         if(button.dataset.disconnectEmail==='personal'){
+          if(allowedModules.delete('horario-escolar'))render();
           window.FarolAgenda?.connectionChanged(null,true);
           window.FarolArchiveInbox?.connectionChanged(null);
           window.FarolDemands?.connectionChanged(null);

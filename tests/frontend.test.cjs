@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 const adminEmail='marcos.rubo@gmail.com';
-const adminModules=['inicio','radar','inspetores-monitores','bi-seed','horario-escolar','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
+const adminModules=['inicio','radar','inspetores-monitores','bi-seed','manutencao-sistema','configuracoes','institucionais','pessoais','arquivo-morto'];
 function ui(status={configured:false,connections:{general:null,personal:null}},search='',modules={},hash='#radar'){
  const nodes=new Map();
  const make=()=>({hidden:false,textContent:'',innerHTML:'',disabled:false,classList:{toggle(){}},listeners:{},attributes:{},setAttribute(name,value){this.attributes[name]=value;},focus(){document.activeElement=this;},contains(node){return node===this;},addEventListener(name,fn){this.listeners[name]=fn;},showModal(){this.open=true;},close(){this.open=false;}});
@@ -781,6 +781,6 @@ test('HORÁRIO escolar filtra o turno, exibe a carga e copia o cenário sem reen
  click('copy','12');
  listeners.submit({preventDefault(){},target:{nome:'Março',inicio:'2027-03-01'}});
  await settle();
- assert.deepEqual(calls[1],{op:'cenarios',nome:'Março',inicio:'2027-03-01',turno:1,origem:12,type:'general',versao:7});
+ assert.deepEqual(calls[1],{op:'cenarios',nome:'Março',inicio:'2027-03-01',turno:1,origem:12,type:'personal',versao:7});
  window.FarolSchedule.unmount();
 });

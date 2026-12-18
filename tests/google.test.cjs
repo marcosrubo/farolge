@@ -477,7 +477,7 @@ test('Marcos recebe todos os módulos e registra ocorrências com as duas conex�
   assert.equal((await h.request('students',{cookie:credentials,query})).json().error,'module_forbidden');
   assert.equal((await h.request('occurrence',{cookie:credentials,method:'POST',body})).json().error,'module_forbidden');
  }
- assert.equal((await h.request('status',{cookie})).json().modules.length,10);
+ assert.equal((await h.request('status',{cookie})).json().modules.length,9);
  assert.equal((await h.request('students',{cookie,query})).status,200);
  assert.equal((await h.request('occurrence',{cookie,method:'POST',body:{...body,authorMailbox:GENERAL_EMAIL}})).status,200);
  assert.equal((await h.request('occurrence',{method:'POST',cookie,body,origin:'https://elsewhere.invalid'})).status,403);
@@ -781,7 +781,7 @@ test('contas Workspace @escola conectam nas duas opções com autorização apen
  assert.equal((await h.request('status',{cookie:admin.general.cookie+'; '+personal.cookie})).json().modules.length,1);
  await h.request('disconnect',{method:'POST',cookie,body:{type:'general'}});
  assert.equal((await h.request('status',{cookie})).json().mode,'personal');
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
 });
 
 test('conta escolar exige domínio de e-mail exato e identidade Workspace validada pelo Google',async()=>{
@@ -1184,7 +1184,7 @@ test('Pessoal institucional usa o cadastro por e-mail e a caixa própria, com re
  assert.equal((await h.request('students',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,200);
  assert.equal((await h.request('inspector-occurrences',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,200);
  assert.equal((await h.request('authorized-emails',{cookie,query:'?mailbox='+GENERAL_EMAIL})).status,409);
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
  profile.permissions=[];
  assert.equal((await h.request('inspector-occurrences',{cookie,query:'?mailbox='+GENERAL_EMAIL})).json().error,'module_forbidden');
  assert.equal((await h.request('board',{cookie,query:'?column=0&mailbox='+email})).json().error,'module_forbidden');
@@ -1308,7 +1308,7 @@ test('concede módulos pela Geral ou Pessoal, dá prioridade à Geral e isola a 
  personalProfile.permissions=[];
  assert.equal((await h.request('institutional',{cookie,query:query(GENERAL_EMAIL)})).json().error,'module_forbidden');
  assert.deepEqual((await h.request('status',{cookie})).json().modules,[]);
- assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,10);
+ assert.equal((await h.request('status',{cookie:admin.cookie})).json().modules.length,9);
 });
 
 test('Visão GERAL usa cada conta ativa para seu total, preservando a fonte escolar das ocorrências',async()=>{
@@ -1524,21 +1524,40 @@ test('Busca Ativa aplica as permissões de consulta, alteração e exclusão sep
  assert.equal((await list(teacher.cookie)).status,403);
 });
 
-test('HORÁRIO escolar exige permissão atual e origem do FAROL a cada gravação',async()=>{
- const h=harness(),email='teste@escola.pr.gov.br';
- const profile={id:temporaryId,Nome:'Pessoa fictícia',email,permissions:['horario-escolar']};
- h.store.getRegisteredUser=async address=>address===email?profile:null;
- h.setIdentity({hd:'escola.pr.gov.br'});
- h.setScopes('openid email profile');
- const {cookie}=await h.login(email);
+test('HORÁRIO escolar aceita somente as duas contas Pessoais e revalida cada operação',async()=>{
+ const {writeTemporarySession,SESSION_COOKIE}=require('../server/temporary-access.cjs');
+ const h=harness();
+ const emails=['adriana.morais@escola.pr.gov.br','marcos.rubo@escola.pr.gov.br'];
+ const profile={id:temporaryId,Nome:'Pessoa fictícia',email:emails[0],password_hash:'teste',permissions:['horario-escolar']};
  let calls=0;
  h.store.schedule=async()=>{calls++;return {parametros:{maximo:2}};};
- const save=origin=>h.request('schedule',{method:'POST',cookie,origin,body:{type:'general',op:'parametros',versao:0,maximo:2}});
- assert.equal((await save('https://outro.invalid')).status,403);
- assert.equal((await save()).status,200);
- profile.permissions=['bi-seed'];
- assert.equal((await save()).status,403);
- assert.equal(calls,1);
+ const save=(cookie,origin)=>h.request('schedule',{method:'POST',cookie,origin,body:{type:'personal',email:emails[0],op:'parametros',versao:0,maximo:2}});
+ const check=async(cookie,allowed)=>{
+   const status=(await h.request('status',{cookie})).json();
+   assert.equal(status.modules.includes('horario-escolar'),allowed);
+   assert.equal((await save(cookie)).status,allowed?200:403);
+ };
+ await check('',false);
+ await check((await h.admin()).cookie,false);
+ h.setIdentity({hd:'escola.pr.gov.br'});
+ h.setScopes('openid email profile');
+ for(const email of emails){
+   const {cookie}=await h.login(email);
+   await check(cookie,true);
+   assert.equal((await save(cookie,'https://outro.invalid')).status,403);
+ }
+ h.store.getRegisteredUser=async email=>({...profile,email});
+ const general=await h.login(emails[0],'','general');
+ await check(general.cookie,false);
+ const other=await h.login('outra@escola.pr.gov.br');
+ await check(general.cookie+'; '+other.cookie,false);
+ const personal=await h.login(emails[1]);
+ h.store.getTemporaryUser=async()=>profile;
+ const token=await writeTemporarySession(h.store,profile);
+ await check(SESSION_COOKIE+'='+token+'; '+personal.cookie,false);
+ h.revokeAuth(emails[1]);
+ assert.equal((await save(personal.cookie)).status,403);
+ assert.equal(calls,2);
 });
 
 test('HORÁRIO escolar cifra os dados de professor e valida as operações',async()=>{

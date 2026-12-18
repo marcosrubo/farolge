@@ -45,6 +45,8 @@ const ACCESS_LOG_MODULES=new Map([
 ]);
 const ROUTES = new Set(['inicio','analise-faltas','busca-ativa','radar','institucionais','pessoais','bi-seed','horario-escolar','inspetores-monitores','manutencao-sistema','configuracoes',...BONUS_ROUTES]);
 const TYPES = ['general','personal'];
+// Exclusivo da conta Pessoal verificada, independentemente de cadastro e administração.
+const scheduleEmails=new Set(['adriana.morais@escola.pr.gov.br','marcos.rubo@escola.pr.gov.br']);
 const personalActions=new Set(['board','thread','demand','inbox','classified','classify','personal-archive','archived','personal-restore','personal-archive-next']);
 const driveReadActions=new Set(['student-import','attendance-import']);
 const driveMetadataActions=new Set(['maintenance','student-files','attendance-files']);
@@ -544,6 +546,12 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
       }
       if(actionModules.has(action)) {
         try {
+          if(action==='schedule'){
+            const current=temporary?null:await verifiedConnection('personal');
+            if(!scheduleEmails.has(current?.user.email))return reply(403,{error:'module_forbidden'});
+            const data=await store.schedule(body);
+            return reply(data.error?409:200,data);
+          }
           const module=actionModules.get(action);
           const {admin,general,personal,profiles}=await moduleIdentity(temporary);
           if(['occurrence-delete','active-search-delete'].includes(action)&&!admin)return reply(403,{error:'admin_required'});
@@ -554,10 +562,6 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
           if(!admin&&!profile&&!(canEditAll&&(occurrenceEditing||activeSearchEditing))){
             const error=temporary||profiles.general||(personal&&personal.user.email!==FIXED_AUTHORIZED_EMAIL)||schoolActions.has(action)||action==='overview'?'module_forbidden':'admin_required';
             return reply(403,{error});
-          }
-          if(action==='schedule'){
-            const data=await store.schedule(body);
-            return reply(data.error?409:200,data);
           }
           if(settingsActions.has(action)){
             if(action==='temporary-confirm'){
@@ -837,6 +841,9 @@ function makeHandler({env=process.env,storeFactory=makeStore,authFactory=makeAut
           occurrencesUser:publicProfile(profileForModule(profiles,'inspetores-monitores')),
           ...await moduleConnections(profiles,schoolConnections,false,occurrencesOnly)}
         :{modules:modulesFor(null,schoolConnections)};
+      if(scheduleEmails.has(schoolConnections.personal?.email)){
+        access.modules=[...access.modules,'horario-escolar'];
+      }
       const activeSearchConsultOnly=!bothAdmin&&schoolConnections.personal?.email===FIXED_AUTHORIZED_EMAIL&&!profileForModule(profiles,'radar');
       return reply(200,{configured:true,mode,connections,errors,...access,...(activeSearchConsultOnly?{activeSearchConsultOnly:true}:{}),...(Object.keys(denied).length?{denied}:{})});
     } catch(error) {
