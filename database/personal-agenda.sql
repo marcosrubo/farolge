@@ -185,6 +185,7 @@ declare
   v_from date;
   v_until date;
   v_listing boolean := p_operation in ('list', 'list-with-reminders');
+  v_combined boolean := p_filter = 'Atrasado/Agendado + Recorrente';
   v_reminder boolean := p_operation in ('create-reminder', 'edit-reminder');
 begin
   -- Serializa a inicialização, a inclusão e as gravações por e-mail.
@@ -464,7 +465,7 @@ begin
 
   if v_listing then
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', data, 'time', to_char(hora, 'HH24:MI'),
-      'description', descricao, 'status', status, 'revision', revisao,
+      'description', descricao, 'status', status_exibido, 'revision', revisao, 'occurrenceDate', ocorrencia,
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
@@ -473,10 +474,14 @@ begin
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
-      order by ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
+      order by vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
-      select * from (
+      select compromissos.*, primeiro, futuro, pendente, proxima, ocorrencia,
+        case when v_combined then coalesce(ocorrencia, data) + coalesce(hora, time '23:59') end as vencimento,
+        case when ocorrencia is null then status
+          when ocorrencia + coalesce(hora, time '23:59') < v_now then 'Atrasado' else 'Agendado' end as status_exibido
+      from (
         select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
           responsavel_email, autor_email, compromisso_conjunto, lembrete, recorrencia_inicio, edicao_compartilhada,
           case when lembrete then 2 when recorrencia is not null then 1 else 0 end as ordem_recorrencia,
@@ -489,10 +494,29 @@ begin
           and (p_operation = 'list-with-reminders' or p_filter = 'Lembretes' or not lembrete)
       ) compromissos
       left join lateral public.farol_agenda_pendencia(id, recorrencia_inicio, recorrencia, recorrencia_valor, hora, v_now) on true
+      cross join lateral (
+        select null::date as ocorrencia where not v_combined or status <> 'Recorrente'
+        union all
+        select prevista
+        from (
+          select public.farol_agenda_data(recorrencia_inicio, recorrencia, recorrencia_valor, indice) as prevista
+          from generate_series(primeiro, futuro) indice
+          where v_combined and status = 'Recorrente'
+          union
+          select data_prevista from public."DatasRecorrentesAgendaPessoal"
+          where v_combined and status = 'Recorrente' and compromisso = id and not realizado
+        ) datas
+        where prevista is not null and not exists (
+          select from public."DatasRecorrentesAgendaPessoal"
+          where compromisso = id and data_prevista = prevista and realizado
+        )
+      ) datas_pendentes
       where p_filter = 'Todos' or status = p_filter
         or (p_filter = 'Lembretes' and status = 'Lembrete')
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
-      order by ordem_recorrencia, pendente, recorrencia_valor, data, hora, id limit 51 offset p_offset
+        or (v_combined and status in ('Atrasado', 'Agendado', 'Recorrente'))
+      order by vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
+      limit 51 offset p_offset
     ) pagina;
     return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50, 'members', v_members);
   end if;

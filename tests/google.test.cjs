@@ -551,6 +551,9 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.deepEqual(calls,[{p_email:email,p_operation:'list',p_filter:'Todos',p_offset:0}]);
  assert.equal((await agenda({operation:'list',filter:'Atrasado/Agendado',offset:50})).status,200);
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'list',p_filter:'Atrasado/Agendado',p_offset:50});
+ const combinedFilter='Atrasado/Agendado + Recorrente';
+ assert.equal((await agenda({operation:'list-with-reminders',filter:combinedFilter,offset:50})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'list-with-reminders',p_filter:combinedFilter,p_offset:50});
  const id=crypto.randomUUID(),request={operation:'update-status',expectedEmail:email,id,revision:2};
  assert.equal((await agenda({...request,status:'Atrasado'})).status,400);
  assert.equal((await agenda({...request,status:'Arquivado',revision:0})).status,400);

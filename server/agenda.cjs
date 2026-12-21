@@ -1,6 +1,6 @@
 'use strict';
 
-const statuses=['Todos','Atrasado/Agendado','Atrasado','Agendado','Recorrente','Lembretes','Realizado','Arquivado'];
+const statuses=['Todos','Atrasado/Agendado','Atrasado/Agendado + Recorrente','Atrasado','Agendado','Recorrente','Lembretes','Realizado','Arquivado'];
 const manualStatuses=['Realizado','Arquivado'];
 const recurrenceLimits={semanal:7,mensal:31,anual:12};
 const emailPattern=/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(escola\.pr\.gov\.br|gmail\.com)$/;

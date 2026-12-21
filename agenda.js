@@ -2,7 +2,8 @@
 
 (() => {
   const reminderFilter='Lembretes';
-  const filters=['Todos','Atrasado/Agendado','Recorrente',reminderFilter,'Realizado','Arquivado'];
+  const combinedFilter='Atrasado/Agendado + Recorrente';
+  const filters=['Atrasado/Agendado',combinedFilter,'Recorrente',reminderFilter,'Realizado','Arquivado','Todos'];
   const schedules={
     semanal:{label:'Semanal',field:'Dia da semana',values:['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo']},
     mensal:{label:'Mensal',field:'Dia do mês',values:Array.from({length:31},(_,index)=>'Dia '+(index+1))},
@@ -173,7 +174,9 @@
       <p id="agenda-feedback" role="status"></p>
       <div id="agenda-content" hidden>
         <div class="agenda-filters" role="group" aria-label="Filtros dos compromissos">
-          ${filters.map(status=>`<label><input type="radio" name="agenda-filter" value="${status}" ${status===initialFilter?'checked':''}><span>${status}</span></label>`).join('')}
+          ${filters.map(status=>`<label><input type="radio" name="agenda-filter" value="${status}"
+            ${status===initialFilter?'checked':''} ${status===combinedFilter?`aria-label="${status}"`:''}>
+            <span>${status===combinedFilter?'+':status}</span></label>`).join('')}
         </div>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
         <p id="agenda-empty" hidden>Nenhum compromisso neste filtro.</p>
@@ -406,9 +409,9 @@
         const schedule=schedules[entry.recurrence];
         if(!entry.reminder){
           const when=document.createElement('strong');
-          const dateLabel=schedule
+          const dateLabel=schedule&&!entry.occurrenceDate
             ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
-            :displayDate(entry.date);
+            :displayDate(entry.occurrenceDate||entry.date);
           when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
           header.append(when);
         }
@@ -421,7 +424,9 @@
           const details=document.createElement('small');
           details.className='agenda-entry-owner';
           const dates=[];
-          if(entry.recurrenceStart){
+          if(entry.occurrenceDate){
+            dates.push('Recorrente · '+schedule.label);
+          }else if(entry.recurrenceStart){
             dates.push(`Datas que já passaram: ${entry.elapsedDates}`);
             if(entry.nextScheduled)dates.push(`Próxima prevista: ${displayDate(entry.nextScheduled)}`);
             if(entry.nextPending&&entry.nextPending!==entry.nextScheduled)dates.push(`Pendente desde: ${displayDate(entry.nextPending)}`);
