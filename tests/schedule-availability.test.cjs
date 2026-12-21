@@ -49,6 +49,7 @@ test('aulas ordenadas e semana D/X/H por professor e turno',async()=>{
  assert.match(root.innerHTML,/<td>Ana<.*Arte.*8A.*Biologia.*8A.*Arte.*9B.*Zélia/s);
  click('view','week');
  assert.equal(root.innerHTML.match(/data-state="D"/g).length,30);
+ assert.equal(root.innerHTML.match(/data-action="day"/g).length,5);
  assert.match(root.innerHTML,/07:20/);
  assert.doesNotMatch(root.innerHTML,/13:15/);
  click('paint','X');click('slot','1-1');click('slot','1-2');
@@ -63,6 +64,18 @@ test('aulas ordenadas e semana D/X/H por professor e turno',async()=>{
  assert.doesNotMatch(root.innerHTML,/07:20/);
  assert.match(root.innerHTML,/13:15/);
  assert.match(root.innerHTML,/data-id="5-4" data-state="H"/);
+ click('paint','X');click('day','1');click('day','4');
+ assert.equal(root.innerHTML.match(/data-state="X"/g).length,12);
+ click('paint','H');click('day','5');
+ click('paint','D');click('day','4');click('slot','2-1');
+ assert.equal(calls.length,2);
+ await click('saveWeek');
+ assert.equal(calls[2].cenario,2);
+ assert.equal(calls[2].professor,2);
+ assert.equal(calls[2].semana.length,30);
+ for(const {dia,aula,estado} of calls[2].semana){
+   assert.equal(estado,dia===5?'H':dia===1&&aula!==2?'X':'D');
+ }
  window.FarolSchedule.unmount();
 });
 

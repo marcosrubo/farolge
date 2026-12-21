@@ -492,6 +492,8 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 #schedule-board .he-week :is(td,th){padding:5px;text-align:center;min-width:0}
 #schedule-board .he-week :is(td,th):first-child{width:150px;text-align:left;position:sticky;left:0;background:white;font-weight:600}
 #schedule-board .he-week button{width:100%;min-height:41px;font-size:15px}
+#schedule-board .he-week th button{padding:4px 1px;background:var(--green);color:white;border:0;font-size:clamp(11px,1.4vw,14px);font-weight:600}
+#schedule-board .he-week th button:hover{background:#123c30}
 #schedule-board .he-week button:hover{box-shadow:inset 0 0 0 2px currentColor}
 #schedule-board .he-save{align-items:center;margin-top:16px}
 #schedule-board .he-save [role=status]{padding:0}

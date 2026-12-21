@@ -102,6 +102,9 @@ window.FarolSchedule=(()=>{
       const hours=db.horarios.filter(h=>h.turno===current.turno);
       if(!hours.length)return '<p>Turno sem horários cadastrados.</p>';
       const saved=db.disponibilidades.filter(x=>x.cenario===scenario&&x.professor===teacher);
+      const headers=days.map((day,i)=>`<button type="button" data-action="day" data-id="${i+1}"
+        aria-label="${day}, marcar todas as aulas como ${marks[paint]}"
+        title="Marcar todas as aulas como ${marks[paint]}">${day}</button>`);
       const slots=hours.map(h=>[h.aula+'ª · '+esc(h.inicio.slice(0,5))+' às '+esc(h.fim.slice(0,5)),
         ...days.map((day,i)=>{
           const key=h.aula+'-'+(i+1);
@@ -115,8 +118,8 @@ window.FarolSchedule=(()=>{
         <div class="he-actions he-paint" role="group" aria-label="Assinalar">
         <strong>Assinalar</strong>${Object.entries(marks).map(([code,label])=>
           `<button type="button" data-action="paint" data-id="${code}" aria-pressed="${paint===code}">${code} · ${label}</button>`).join('')}</div>
-        <p>Escolha uma opção e clique nos horários. Use D para liberar um horário novamente.</p>
-        <div class="he-week">${table(['Aula',...days],slots,'')}</div>
+        <p>Escolha D, X ou H. Clique no nome do dia para marcar todas as aulas ou em um horário para ajustá-lo.</p>
+        <div class="he-week">${table(['Aula',...headers],slots,'')}</div>
         <div class="he-actions he-save">${button('saveWeek','Salvar disponibilidades','',true)}
         ${draft?button('discard','Desfazer alterações')+'<span role="status">Alterações não salvas</span>':''}</div>`;
     }
@@ -217,10 +220,14 @@ window.FarolSchedule=(()=>{
       if(!b||busy)return;
       const {action,id}=b.dataset;
       if(action==='saveWeek')return saveWeek();
-      if(action==='paint'||action==='slot'){
+      if(action==='paint'||action==='slot'||action==='day'){
         const scroll=root.querySelector('.he-week .he-scroll').scrollLeft;
         if(action==='paint')paint=id;
-        else draft={...draft,[id]:paint};
+        else if(action==='day'){
+          const turno=find('cenarios',scenario).turno;
+          draft={...draft};
+          for(const h of db.horarios)if(h.turno===turno)draft[h.aula+'-'+id]=paint;
+        }else draft={...draft,[id]:paint};
         render();
         root.querySelector('.he-week .he-scroll').scrollLeft=scroll;
         root.querySelector(`[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll:true});
