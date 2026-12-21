@@ -16,6 +16,42 @@ window.FarolSchedule=(()=>{
   const table=(heads,rows,empty)=>rows.length?`<div class="he-scroll"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${value}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:`<p class="he-empty">${empty}</p>`;
   const input=(name,label,value='',type='text')=>`<label>${label}<input name="${name}" type="${type}" required ${type==='number'?'min="1" step="1"':'maxlength="120"'} value="${esc(value)}"></label>`;
   const select=(name,label,rows,value,blank='')=>`<label>${label}<select name="${name}" ${name==='professor'?'':'required'}>${blank?`<option value="">${blank}</option>`:''}${rows.map(r=>`<option value="${r.id}" ${r.id===value?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`;
+  // Transcrição da tabela da escola. As duas primeiras jornadas são as da imagem.
+  const haRows=[
+    [1,0,0],[2,0,1],[3,1,4],[4,1,5],[5,2,7],[6,2,8],[7,2,9],[8,2,10],
+    [9,3,12],[10,3,13],[11,4,15],[12,4,16],[13,4,17],[14,4,18],[15,5,20],
+    [16,5,21],[17,5,22],[18,6,24],[19,6,25],[20,6,26],[21,7,28],[22,7,29],
+    [23,7,30],[24,8,32],[25,8,33],[26,8,34],[27,9,36],[28,9,37],[29,10,39],[30,10,40]
+  ];
+  function workload(assigned,free,reserved,shift){
+    const ha=haRows.find(row=>row[0]===assigned)?.[1];
+    const known=ha!==undefined;
+    const required=known?assigned+ha:null;
+    const usable=known?free+Math.min(reserved,ha):null;
+    const field=(title,value,style='')=>`<div class="${style}"><dt>${title}</dt><dd>${value??'—'}</dd></div>`;
+    const note=!known?'Carga fora da tabela de HA (1 a 30 aulas).':
+      reserved>ha?`${reserved-ha} horário(s) H acima do necessário. Use D para liberar horários para aulas em sala.`:'';
+    const reference=haRows.map(([lessons,hours,day])=>
+      `<tr${assigned===lessons?' aria-current="true"':''}><td>${lessons}</td><td>${hours}</td><td>${day}</td></tr>`).join('');
+    return `<div class="he-hours">
+      <section aria-label="Carga semanal" aria-live="polite">
+        <strong>Carga semanal · ${shift}</strong>
+        <dl>${field('Aulas atribuídas',assigned)}${field('Horas-atividade',ha)}
+          ${field('Total',required)}${field('Aulas disponíveis',usable)}
+          ${field('Faltam',known?Math.max(0,required-usable):null,'he-short')}
+          ${field('Sobram',known?Math.max(0,usable-required):null,'he-spare')}</dl>
+        <small>${free} livres (D) · ${reserved} reservados para HA (H)</small>
+        ${note?`<p>${note}</p>`:''}
+      </section>
+      <button type="button" data-action="ha" aria-haspopup="dialog">Tabela de HA</button>
+      <dialog aria-labelledby="he-ha-title">
+        <div class="he-line"><h2 id="he-ha-title">Tabela de HA</h2>${button('close-ha','Fechar')}</div>
+        <div class="he-scroll"><table><thead><tr><th>Regência</th><th>H. Ativ.</th><th>Jornada</th></tr></thead>
+          <tbody>${reference}</tbody></table></div>
+        <small>Para 1 e 2 aulas, a jornada da tabela difere da soma. O quadro usa regência + HA.</small>
+      </dialog>
+    </div>`;
+  }
   let controller,canLeave;
   function unmount(){controller?.abort();controller=canLeave=null;}
   function mount(root){
@@ -105,16 +141,18 @@ window.FarolSchedule=(()=>{
       const headers=days.map((day,i)=>`<button type="button" data-action="day" data-id="${i+1}"
         aria-label="${day}, marcar todas as aulas como ${marks[paint]}"
         title="Marcar todas as aulas como ${marks[paint]}">${day}</button>`);
+      const counts={D:0,H:0,X:0};
       const slots=hours.map(h=>[h.aula+'ª · '+esc(h.inicio.slice(0,5))+' às '+esc(h.fim.slice(0,5)),
         ...days.map((day,i)=>{
           const key=h.aula+'-'+(i+1);
           const state=draft?.[key]||saved.find(x=>x.aula===h.aula&&x.dia===i+1)?.estado||'D';
+          counts[state]++;
           return `<button type="button" data-action="slot" data-id="${key}" data-state="${state}"
             aria-label="${day}, ${h.aula}ª aula, ${marks[state]}" title="${marks[state]}">${state}</button>`;
         })]);
       const selected=rows.filter(r=>r.professor===teacher);
-      return `<div class="he-line">${select('teacher','Professor',staff,teacher)}
-        <strong>${total(selected)} aulas semanais · ${name('turnos',current.turno)}</strong></div>
+      return `<div class="he-line he-week-head">${select('teacher','Professor',staff,teacher)}
+        ${workload(total(selected),counts.D,counts.H,name('turnos',current.turno))}</div>
         <div class="he-actions he-paint" role="group" aria-label="Assinalar">
         <strong>Assinalar</strong>${Object.entries(marks).map(([code,label])=>
           `<button type="button" data-action="paint" data-id="${code}" aria-pressed="${paint===code}">${code} · ${label}</button>`).join('')}</div>
@@ -219,6 +257,13 @@ window.FarolSchedule=(()=>{
       const b=event.target.closest('[data-action]');
       if(!b||busy)return;
       const {action,id}=b.dataset;
+      if(action==='ha'){
+        const dialog=root.querySelector('.he-hours dialog');
+        dialog.showModal();
+        dialog.querySelector('[aria-current="true"]')?.scrollIntoView({block:'center'});
+        return;
+      }
+      if(action==='close-ha')return root.querySelector('.he-hours dialog').close();
       if(action==='saveWeek')return saveWeek();
       if(action==='paint'||action==='slot'||action==='day'){
         const scroll=root.querySelector('.he-week .he-scroll').scrollLeft;

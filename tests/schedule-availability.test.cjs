@@ -126,3 +126,40 @@ test('dois marcadores por disciplina mantêm nomes distintos e a mesma sigla cur
  assert.deepEqual(professores.map(p=>p.nome),['x_LESP','x_LESP2','x_LPORT','x_LPORT2','x_MAT','x_MAT2']);
  assert.ok(professores.every(p=>p.nome===p.apelido&&p.disciplinaPendente===Math.floor(p.id/10)));
 });
+
+test('quadro de HA acompanha os horários e a tabela abre sem perder o rascunho',async()=>{
+ const data={
+   professores:[{id:1,nome:'Ana'}],turmas:[{id:1,nome:'6A',turno:1}],disciplinas:[{id:1,nome:'Arte'}],
+   turnos:[{id:1,nome:'Tarde'}],parametros:{versao:1},disponibilidades:[],
+   horarios:Array.from({length:6},(_,i)=>({turno:1,aula:i+1,inicio:'13:15',fim:'14:05'})),
+   cenarios:[{id:1,nome:'Teste',inicio:'2027-01-01',turno:1}],
+   vinculos:[{id:1,cenario:1,turma:1,disciplina:1,professor:1,aulas:18}]
+ };
+ const listeners={},window={},dialog={showModal(){this.open=true;},close(){this.open=false;},querySelector(){return null;}};
+ const root={querySelector:q=>q==='.he-hours dialog'?dialog:{scrollLeft:0,focus(){}},addEventListener:(event,fn)=>listeners[event]=fn};
+ const click=(action,id)=>listeners.click({target:{closest:()=>({dataset:{action,id}})}});
+ const check=(label,n)=>assert.ok(root.innerHTML.includes(`<dt>${label}</dt><dd>${n}</dd>`),label+' '+n);
+ vm.runInNewContext(fs.readFileSync('schedule.js','utf8'),{window,AbortController,
+  fetch:async()=>({ok:true,json:async()=>data})
+ });
+ window.FarolSchedule.mount(root);
+ await new Promise(resolve=>setImmediate(resolve));
+ click('tab','cenarios');click('view','week');
+ check('Aulas atribuídas',18);check('Horas-atividade',6);check('Total',24);
+ check('Aulas disponíveis',30);check('Faltam',0);check('Sobram',6);
+ assert.match(root.innerHTML,/<tr aria-current="true"><td>18<\/td><td>6<\/td><td>24<\/td>/);
+ click('paint','X');click('day','2');
+ check('Aulas disponíveis',24);check('Sobram',0);
+ click('paint','H');click('day','3');check('Faltam',0);
+ click('slot','1-1');check('Faltam',1);
+ click('ha');assert.equal(dialog.open,true);
+ click('close-ha');assert.equal(dialog.open,false);
+ click('paint','D');click('slot','1-1');check('Faltam',0);check('Aulas disponíveis',24);
+ click('discard');check('Sobram',6);
+ for(const [aulas,ha,total] of [[1,0,1],[2,0,2],[5,2,7],[23,7,30],[30,10,40],[31,'—','—']]){
+   data.vinculos[0].aulas=aulas;
+   await click('reload');
+   check('Horas-atividade',ha);check('Total',total);
+ }
+ window.FarolSchedule.unmount();
+});
