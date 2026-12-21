@@ -27,21 +27,24 @@ window.FarolSchedule=(()=>{
     const ha=haRows.find(row=>row[0]===assigned)?.[1];
     const known=ha!==undefined;
     const required=known?assigned+ha:null;
-    const usable=known?free+Math.min(reserved,ha):null;
+    const marked=free+reserved;
+    const missing=Math.max(0,assigned-free);
+    const difference=known?marked-required:null;
+    const tone=difference<0?'he-short':difference>0?'he-spare':'he-neutral';
     const field=(title,value,style='')=>`<div class="${style}"><dt>${title}</dt><dd>${value??'—'}</dd></div>`;
-    const note=!known?'Carga fora da tabela de HA (1 a 30 aulas).':
-      reserved>ha?`${reserved-ha} horário(s) H acima do necessário. Use D para liberar horários para aulas em sala.`:'';
     const reference=haRows.map(([lessons,hours,day])=>
       `<tr${assigned===lessons?' aria-current="true"':''}><td>${lessons}</td><td>${hours}</td><td>${day}</td></tr>`).join('');
     return `<div class="he-hours">
       <section aria-label="Carga semanal" aria-live="polite">
         <strong>Carga semanal · ${shift}</strong>
         <dl>${field('Aulas atribuídas',assigned)}${field('Horas-atividade',ha)}
-          ${field('Total',required)}${field('Aulas disponíveis',usable)}
-          ${field('Faltam',known?Math.max(0,required-usable):null,'he-short')}
-          ${field('Sobram',known?Math.max(0,usable-required):null,'he-spare')}</dl>
-        <small>${free} livres (D) · ${reserved} reservados para HA (H)</small>
-        ${note?`<p>${note}</p>`:''}
+          ${field('Total',required,'he-sum')}
+          ${field('Horários disponíveis',free)}
+          ${field('Horários fixos com HA',reserved)}
+          ${field('Total (disponível + HA)',marked,'he-sum')}</dl>
+        <div class="he-balance ${missing?'he-short':'he-neutral'}">${missing===1?'Falta 1 horário':'Faltam '+missing+' horários'} para aulas em sala</div>
+        <div class="he-balance ${tone}">Diferença dos TOTAIS: ${difference>0?'+'+difference:difference??'—'}</div>
+        ${known?'':'<p>Carga fora da tabela de HA (1 a 30 aulas).</p>'}
       </section>
       <button type="button" data-action="ha" aria-haspopup="dialog">Tabela de HA</button>
       <dialog aria-labelledby="he-ha-title">

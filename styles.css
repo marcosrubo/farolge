@@ -516,8 +516,9 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 #schedule-board .he-hours dl{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin:10px 0}
 #schedule-board .he-hours dl div{display:flex;justify-content:space-between;gap:6px;grid-column:1/-1}
 #schedule-board .he-hours dd{font-weight:700;margin:0}
-#schedule-board .he-hours dl div:nth-child(3){border-top:1px solid #d6e4dc;padding-top:5px;font-weight:700}
-#schedule-board .he-hours dl :is(.he-short,.he-spare){grid-column:auto;font-weight:700;margin-top:4px;padding:6px 8px;border-radius:6px}
+#schedule-board .he-hours dl .he-sum{border-top:1px solid #d6e4dc;padding-top:5px;font-weight:700}
+#schedule-board .he-hours .he-neutral{color:#40574f;background:#e6eee9}
+#schedule-board .he-hours .he-balance{font-weight:700;margin-top:4px;padding:6px 8px;border-radius:6px}
 #schedule-board .he-short{color:#ae2621;background:#ffebe7}
 #schedule-board .he-spare{color:#106237;background:#dcf4e5}
 #schedule-board .he-hours small{display:block;color:#466153;font-size:12px}

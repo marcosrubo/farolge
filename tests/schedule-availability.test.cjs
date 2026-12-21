@@ -146,16 +146,29 @@ test('quadro de HA acompanha os horários e a tabela abre sem perder o rascunho'
  await new Promise(resolve=>setImmediate(resolve));
  click('tab','cenarios');click('view','week');
  check('Aulas atribuídas',18);check('Horas-atividade',6);check('Total',24);
- check('Aulas disponíveis',30);check('Faltam',0);check('Sobram',6);
+ const balance=(free,fixed,missing,difference)=>{
+   check('Horários disponíveis',free);
+   check('Horários fixos com HA',fixed);
+   check('Total (disponível + HA)',free+fixed);
+   const message=missing===1?'Falta 1 horário':'Faltam '+missing+' horários';
+   assert.ok(root.innerHTML.includes(`${message} para aulas em sala`));
+   const tone=difference<0?'he-short':difference>0?'he-spare':'he-neutral';
+   assert.ok(root.innerHTML.includes(`class="he-balance ${tone}">Diferença dos TOTAIS: ${difference>0?'+'+difference:difference}</div>`));
+ };
+ balance(30,0,0,6);
  assert.match(root.innerHTML,/<tr aria-current="true"><td>18<\/td><td>6<\/td><td>24<\/td>/);
- click('paint','X');click('day','2');
- check('Aulas disponíveis',24);check('Sobram',0);
- click('paint','H');click('day','3');check('Faltam',0);
- click('slot','1-1');check('Faltam',1);
+ click('paint','X');click('day','2');balance(24,0,0,0);
+ click('paint','H');click('day','3');balance(18,6,0,0);
+ click('slot','1-1');balance(17,7,1,0);
  click('ha');assert.equal(dialog.open,true);
  click('close-ha');assert.equal(dialog.open,false);
- click('paint','D');click('slot','1-1');check('Faltam',0);check('Aulas disponíveis',24);
- click('discard');check('Sobram',6);
+ click('paint','D');click('slot','1-1');balance(18,6,0,0);
+ click('paint','X');click('day','3');balance(18,0,0,-6);
+ click('day','4');balance(12,0,6,-12);
+ click('discard');balance(30,0,0,6);
+ click('paint','H');click('day','1');click('day','2');click('day','3');
+ balance(12,18,6,6);
+ click('discard');
  for(const [aulas,ha,total] of [[1,0,1],[2,0,2],[5,2,7],[23,7,30],[30,10,40],[31,'—','—']]){
    data.vinculos[0].aulas=aulas;
    await click('reload');
