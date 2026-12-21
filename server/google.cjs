@@ -97,7 +97,7 @@ function makeStore(config,fetcher=fetch) {
     });
     if(!response.ok){
       let code;try {code=(await response.json()).code;}catch{}
-      if(table==='rpc/he_cadastro'&&['42883','PGRST202'].includes(code))throw new Error('setup_required');
+      if(['rpc/he_cadastro','rpc/he_historico'].includes(table)&&['42883','PGRST202'].includes(code))throw new Error('setup_required');
       if(table==='EmailsAutorizados'){
         if(['42P01','42703','PGRST204','PGRST205'].includes(code))throw new Error('access_setup_required');
         if(method!=='GET'&&[401,403].includes(response.status))throw Object.assign(new Error('authorized_write_denied'),{status:503});

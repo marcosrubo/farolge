@@ -102,6 +102,7 @@ window.FarolSchedule=(()=>{
       return `<div class="he-actions he-tools"><h2>Cenários</h2>
         ${button('view','Aulas do Professor','report',view==='report')}
         ${button('view','Disponibilidades','week',view==='week')}
+        ${button('view','Gerar Horários','generate',view==='generate')}
         ${view?button('view','Voltar aos vínculos'):''}</div>`;
     }
     function distribution(rows){
@@ -180,6 +181,51 @@ window.FarolSchedule=(()=>{
       paint='D';
       return true;
     }
+    let history=null,preview=null,selection='g0',suffix='',issues=[];
+    function timetable(){
+      const {titulo,grade}=preview;
+      const {turmas,professores,horarios,espanhol}=grade;
+      const options=turmas.map((g,i)=>({id:'g'+i,nome:'Turma '+g.nome}));
+      professores.forEach((p,i)=>{if(p.count)options.push({id:'p'+i,nome:'Professor · '+p.nome});});
+      const isTeacher=selection.startsWith('p'),idx=Number(selection.slice(1));
+      function cell(slot){
+        const group=isTeacher?turmas.find(g=>g.slots[slot]?.t===idx):turmas[idx];
+        const lesson=group?.slots[slot];
+        if(!lesson){
+          const block=isTeacher&&professores[idx].blocked[slot];
+          return block?esc(marks[block]):'—';
+        }
+        const p=professores[lesson.t];
+        return `<strong title="${esc(lesson.nome)}">${esc(lesson.sigla)}</strong>
+          <small title="${esc(p.nome)}">${isTeacher?'Turma '+esc(group.nome):esc(p.apelido)}</small>`;
+      }
+      const rows=horarios.map((h,i)=>[`${h.aula}ª aula<small>${esc(h.inicio.slice(0,5))} – ${esc(h.fim.slice(0,5))}</small>`,
+        ...days.map((_,d)=>cell(d*horarios.length+i))]);
+      return `<div class="he-preview">
+        <div class="he-line"><h3>${esc(titulo)}</h3>${button('backHistory','Voltar ao histórico')}</div>
+        <div class="he-line">${select('scheduleFilter','Visualizar',options,selection)}
+          <strong>${esc(grade.turno)} · ${turmas.length} turmas · ${professores.reduce((n,p)=>n+p.count,0)} aulas regulares</strong></div>
+        ${table(['Aula',...days],rows,'')}
+        ${espanhol.length?`<details><summary>Espanhol · ${total(espanhol)} aulas fora da grade regular</summary>
+          ${table(['Turma','Disciplina','Professor','Aulas semanais'],espanhol.map(r=>[esc(r.turma),esc(r.disciplina),esc(r.professor),r.aulas]),'')}</details>`:''}</div>`;
+    }
+    function generations(){
+      if(preview)return timetable();
+      return `<h3>Novo horário</h3>
+        <form>${input('nome','Nome do horário',suffix)}<button class="he-active">Processar HORÁRIO</button></form>
+        <p>O sistema acrescenta o cenário, a data e a hora de Brasília antes do nome. As aulas de Espanhol (LESP) ficam em uma lista separada.</p>
+        ${issues.length?`<div role="alert" class="he-error"><strong>Horário não gerado</strong><ul>${issues.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></div>`:''}
+        <h3>Horários gerados</h3>
+        ${history===null?'<p>Consulte o histórico com o botão Atualizar.</p>':
+          table(['Nome do horário','Ações'],history.map(r=>[esc(r.titulo),button('openSchedule','Abrir',r.id)]),'Nenhum horário gerado para este cenário.')}`;
+    }
+    function loadHistory(){
+      history=preview=null;
+      suffix='';
+      issues=[];
+      render();
+      return request({op:'historico',cenario:scenario});
+    }
     function scenarios(){
       const current=find('cenarios',scenario)||db.cenarios[0];
       scenario=current?.id;
@@ -191,7 +237,7 @@ window.FarolSchedule=(()=>{
       const options=db.cenarios.map(r=>({id:r.id,nome:date(r.inicio)+' · '+find('turnos',r.turno).nome+' · '+r.nome}));
       const rows=db.vinculos.filter(r=>r.cenario===scenario);
       if(view)return `<div class="he-scenario">${select('scenario','Cenário',options,scenario)}</div>`+
-        (view==='report'?report(rows,current):week(rows,current));
+        (view==='generate'?generations():view==='report'?report(rows,current):week(rows,current));
       const filters=groups(current.turno,rows);
       const list=rows.filter(r=>r.turma===group);
       const staff=db.professores.map(r=>({id:r.id,disciplinaPendente:r.disciplinaPendente,nome:r.disciplinaPendente?r.nome+' · A distribuir':r.nome===r.apelido?r.nome:r.nome+' ('+r.apelido+')'}));
@@ -228,32 +274,52 @@ window.FarolSchedule=(()=>{
       root.inert=true;
       const loading=data.op==='listar';
       const status=root.querySelector('[role=status]');
-      status.textContent=loading?'Carregando cadastros…':'Salvando…';
+      const generation=['gerar','historico','abrir'].includes(data.op);
+      status.textContent=data.op==='gerar'?'Processando horário…':generation?'Carregando histórico…':loading?'Carregando cadastros…':'Salvando…';
       try{
         const res=await fetch('/api/google/schedule',{method:'POST',signal,credentials:'same-origin',cache:'no-store',
           headers:{'Content-Type':'application/json','X-Farol-Request':'1'},
           body:JSON.stringify({...data,type:'personal',versao:db?.parametros.versao})});
         if(signal.aborted)return;
         if([401,403].includes(res.status)){
-          db=edit=copy=draft=null;
+          db=edit=copy=draft=history=preview=null;
           return render('Acesso indisponível. Confira sua conexão e a permissão do módulo.',true);
         }
         const result=await res.json();
         if(signal.aborted)return;
+        if(generation&&res.ok){
+          if(result.issues){
+            issues=result.issues;
+            return render();
+          }
+          if(!Array.isArray(result.lista))throw new Error();
+          history=result.lista;
+          preview=result.atual;
+          selection='g0';
+          issues=[];
+          suffix='';
+          return render(data.op==='gerar'?'Horário gerado e salvo.':'');
+        }
         if(!res.ok||!result.parametros){
           if(!errors[result.error])throw new Error();
           if(data.op==='vincular')return render(errors[result.error],true);
           status.className='he-error';
-          status.textContent=errors[result.error];
+          status.textContent=generation&&result.error==='setup_required'?
+            'Execute database/schedule-history.sql no Supabase do Farol GE.':errors[result.error];
           return;
         }
         if(data.op==='disponibilidade')draft=null;
         db=result;
         edit=copy=null;
         if(db.cenario)scenario=db.cenario;
+        if(loading&&tab==='cenarios'&&view==='generate'&&db.cenarios.length){
+          scenario=(find('cenarios',scenario)||db.cenarios[0]).id;
+          busy=false;
+          return await loadHistory();
+        }
         render(loading?'':data.origem?'Cenário copiado.':data.op==='excluir'?'Registro excluído.':'Alterações salvas.');
       }catch{
-        if(!signal.aborted)render(loading?'Não foi possível carregar. Tente atualizar.':'Não foi possível confirmar a gravação. Atualize para conferir.',true);
+        if(!signal.aborted)render(loading||generation&&data.op!=='gerar'?'Não foi possível carregar. Tente atualizar.':'Não foi possível confirmar a gravação. Atualize para conferir.',true);
       }finally{busy=false;root.inert=false;}
     }
     root.addEventListener('click',event=>{
@@ -267,6 +333,8 @@ window.FarolSchedule=(()=>{
         return;
       }
       if(action==='close-ha')return root.querySelector('.he-hours dialog').close();
+      if(action==='openSchedule')return request({op:'abrir',id:+id,cenario:scenario});
+      if(action==='backHistory'){preview=null;return render();}
       if(action==='saveWeek')return saveWeek();
       if(action==='paint'||action==='slot'||action==='day'){
         const scroll=root.querySelector('.he-week .he-scroll').scrollLeft;
@@ -286,7 +354,7 @@ window.FarolSchedule=(()=>{
       if(action==='reload')return request();
       if(!db)return;
       if(action==='delete'){
-        if(confirm(tab==='cenarios'?'Excluir este cenário e todos os seus vínculos?':'Excluir este registro?'))request({op:'excluir',tabela:tab,id:+id});
+        if(confirm(tab==='cenarios'?'Excluir este cenário, seus vínculos, disponibilidades e todos os horários gerados?':'Excluir este registro?'))request({op:'excluir',tabela:tab,id:+id});
         return;
       }
       if(action==='sync'){
@@ -295,7 +363,10 @@ window.FarolSchedule=(()=>{
       }
       edit=copy=null;
       if(action==='tab'){tab=id;view='';}
-      if(action==='view'){view=id;reportTeacher=0;}
+      if(action==='view'){
+        view=id;reportTeacher=0;
+        if(view==='generate'&&db.cenarios.length)return loadHistory();
+      }
       if(action==='group')group=+id;
       if(action==='edit')edit=find(tab,+id);
       if(action==='copy')copy=find(tab,+id);
@@ -304,11 +375,15 @@ window.FarolSchedule=(()=>{
     },{signal});
     root.addEventListener('change',event=>{
       const el=event.target;
+      if(el.name==='scheduleFilter'){selection=el.value;return render();}
       if(el.name==='professor')return request({op:'vincular',id:+el.closest('[data-link]').dataset.link,cenario:scenario,professor:+el.value||null});
       if(['scenario','teacher'].includes(el.name)&&!resetWeek())return render();
       if(el.name==='teacher')teacher=+el.value;
       else if(el.name==='reportTeacher')reportTeacher=+el.value;
-      else if(el.name==='scenario'){scenario=+el.value;reportTeacher=0;}
+      else if(el.name==='scenario'){
+        scenario=+el.value;reportTeacher=0;
+        if(view==='generate')return loadHistory();
+      }
       else if(el.name==='shift')shift=+el.value;
       else return;
       edit=copy=null;
@@ -317,6 +392,11 @@ window.FarolSchedule=(()=>{
     root.addEventListener('submit',event=>{
       event.preventDefault();
       const data=Object.fromEntries(new FormData(event.target));
+      if(tab==='cenarios'&&view==='generate'&&db.cenarios.length){
+        suffix=data.nome.trim();
+        return request({op:'gerar',cenario:scenario,nome:suffix});
+      }
+      if(tab==='cenarios'&&!db.cenarios.length)view='';
       for(const key of ['turno','disciplina','aulas','maximo'])if(key in data)data[key]=Number(data[key]);
       if(tab==='grades'){data.turma=group;if(edit)data.disciplina=edit.disciplina;}
       if(tab==='cenarios'&&(copy||edit))data.turno=(copy||edit).turno;

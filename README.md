@@ -680,13 +680,13 @@ Antes de publicar, execute [module-access.sql](database/module-access.sql) atual
 2. Em Grades, escolha turno e turma e informe as aulas semanais de cada disciplina.
 3. Crie um cenário por turno com a data de início. Escolha o professor de cada disciplina por turma. Cada seleção é salva automaticamente. Sem vínculo remove a atribuição.
 4. Copiar cenário duplica carga e vínculos no mesmo turno. Atualizar pela grade substitui a carga apenas no cenário selecionado, preservando atribuições de pares turma/disciplina que permanecerem. Nomes de turmas, professores e disciplinas são compartilhados. Não é possível trocar o turno de uma turma vinculada a cenários.
-5. Parâmetros guarda o máximo diário por professor e turma, inicialmente 2. Geração e relatório ficam para a próxima etapa.
+5. Parâmetros guarda o máximo diário por professor e turma, inicialmente 2. A geração usa esse limite em cada dia da semana.
 
 O servidor verifica a permissão a cada operação e cifra nome e apelido com a chave já existente. A função he_cadastro grava cada operação em uma transação e confere a versão global. Se outro usuário salvou, atualize antes de editar. Na Vercel, confira o cadastro, a cópia, a edição independente dos vínculos e o acesso em celular.
 
 ### Aulas do Professor e Disponibilidades
 
-Para a instalação existente, aplique `database/schedule-availability.sql` depois de `database/schedule.sql`. A atualização substitui he_cadastro e inicializa a semana de quem já tem atribuições. Publique o frontend e o servidor com a revisão 68 da política antes de cadastrar os professores fictícios. Para a carga inicial, execute `database/schedule-test-teachers.sql` depois das grades e dos dois cenários. O arquivo combinado de entrega contém as duas etapas SQL nessa ordem e pode ser usado após publicar o código. Não reaplique o SQL antigo por cima da atualização.
+Para a instalação existente, aplique `database/schedule-availability.sql` depois de `database/schedule.sql`. A atualização substitui he_cadastro e inicializa a semana de quem já tem atribuições. Publique o frontend e o servidor com a revisão 69 da política antes de cadastrar os professores fictícios. Para a carga inicial, execute `database/schedule-test-teachers.sql` depois das grades e dos dois cenários. O arquivo combinado de entrega contém as duas etapas SQL nessa ordem e pode ser usado após publicar o código. Não reaplique o SQL antigo por cima da atualização.
 
 O cadastro permanente de aulas a distribuir usa um identificador por disciplina, com nome e apelido derivados da sigla. A carga restringe as atribuições a Teste 1 M e Teste 1 T de 01/01/2027, completa pares ausentes da grade e preserva a quantidade de aulas dos pares existentes. Se encontrar outro professor atribuído, interrompe a carga de teste. A atualização da estrutura é independente. Não há gravação de dados pessoais em texto aberto.
 
@@ -699,3 +699,13 @@ Os registros x_ permanecem disponíveis em produção. O nome histórico da colu
 Depois de publicar o suporte aos marcadores numerados e cadastrar os primeiros professores fictícios, execute `database/schedule-whole-classes.sql` inteiro. A regra é um professor por cenário, turma e disciplina. A redistribuição nos cenários Teste 1 M e Teste 1 T de 01/01/2027 altera apenas o professor das turmas selecionadas. A grade mantém LPOR e os marcadores aparecem como x_LPORT e x_LPORT2 em todo o sistema.
 
 O segundo marcador de Matemática recebe 9B e 3B de manhã e 6B, 6C e 6D à tarde. O de Português recebe 3B de manhã e 7C à tarde. O de Espanhol recebe 2B e 3B de manhã e 8B e 8C à tarde. O script interrompe a operação se encontrar um professor real, um vínculo vazio ou uma carga incompatível nas disciplinas selecionadas.
+
+### Gerar Horários
+
+Execute `database/schedule-history.sql` no Supabase do FAROL GE após a instalação das disponibilidades. Publique a revisão 69 da política com o código. Não há variáveis novas. A mesma verificação da conta Pessoal protege leitura e gravação.
+
+Em Cenários → Gerar Horários, selecione o cenário, informe um nome e clique em Processar HORÁRIO. A lista apresenta primeiro as versões mais recentes. Cada geração bem-sucedida salva uma cópia cifrada do horário por turma e professor, com título formado pelo nome do cenário, AAAA_MM_DD, “às”, HH:MM:SS de Brasília e o nome informado. A cópia de um cenário começa sem histórico. Excluir um cenário apaga também suas versões.
+
+O servidor distribui aulas de segunda a sexta nos horários do turno. Espanhol (LESP) é listado separadamente. Cada turma precisa de aulas regulares e cada disciplina regular precisa de um professor, inclusive se for fictício. A busca por trocas respeita as cargas, o máximo diário do professor por turma, a exclusividade de cada professor por horário e as marcações H e X. Não distribui HA adicionais automaticamente. A busca tem limite de tempo e tentativas. A falta de solução nesse limite não prova impossibilidade. O servidor confere a versão ao gravar, sem salvar grades parciais.
+
+Na Vercel, confira a geração, a consulta por turma e professor, a lista de Espanhol, a reabertura de uma versão após alteração de vínculos e a troca de cenário.
