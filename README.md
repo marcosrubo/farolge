@@ -693,3 +693,9 @@ O cadastro permanente de aulas a distribuir usa um identificador por disciplina,
 Em Cenários, Aulas do Professor mostra as atribuições do cenário selecionado, com filtro por professor. Em Disponibilidades, selecione o cenário e o professor, escolha D (disponível), X (não disponível) ou H (hora atividade), marque as células e clique em Salvar disponibilidades. Cada professor recebe todos os horários do turno de segunda a sexta no primeiro vínculo, inicialmente D. Remover e reatribuir aulas preserva as marcações. A cópia tem sua própria semana. Excluir o cenário ou o cadastro de professor apaga suas respectivas disponibilidades.
 
 Os registros x_ permanecem disponíveis em produção. O nome histórico da coluna teste_disciplina foi mantido para compatibilidade. Na seleção de cada disciplina aparece o marcador correspondente. Troque-o pelo professor real à medida que a distribuição avançar. Em Aulas do Professor, a opção A distribuir pelo NRE mostra apenas as linhas marcadas com x_ no cenário selecionado. Sem vínculo identifica itens ainda sem seleção e aparece em separado. O sistema não envia dados ao NRE.
+
+### Distribuição das aulas excedentes de 2027
+
+Depois de publicar o suporte aos marcadores numerados e cadastrar os primeiros professores fictícios, execute `database/schedule-whole-classes.sql` inteiro. A regra é um professor por cenário, turma e disciplina. A redistribuição nos cenários Teste 1 M e Teste 1 T de 01/01/2027 altera apenas o professor das turmas selecionadas. A grade mantém LPOR e os marcadores aparecem como x_LPORT e x_LPORT2 em todo o sistema.
+
+O segundo marcador de Matemática recebe 9B e 3B de manhã e 6B, 6C e 6D à tarde. O de Português recebe 3B de manhã e 7C à tarde. O de Espanhol recebe 2B e 3B de manhã e 8B e 8C à tarde. O script interrompe a operação se encontrar um professor real, um vínculo vazio ou uma carga incompatível nas disciplinas selecionadas.

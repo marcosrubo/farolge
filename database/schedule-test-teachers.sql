@@ -29,12 +29,12 @@ begin
  -- Somente identificadores sintéticos. Os cadastros reais continuam cifrados.
  insert into public.he_professores as p(dados,teste_disciplina)
  select 'x_'||d.abreviado,d.id from public.he_disciplinas d
- where true on conflict(teste_disciplina) do update set dados=excluded.dados
- where p.dados is distinct from excluded.dados;
+ where true on conflict do nothing;
  get diagnostics n=row_count;
  alterados:=alterados+n;
  update public.he_vinculos v set professor=p.id from public.he_professores p
- where v.cenario in (m,t) and v.professor is null and p.teste_disciplina=v.disciplina;
+ where v.cenario in (m,t) and v.professor is null and p.teste_disciplina=v.disciplina
+ and coalesce((to_jsonb(p)->>'numero_marcador')::int,1)=1;
  get diagnostics n=row_count;
  if alterados+n>0 then update public.he_parametros set versao=versao+1 where id=1; end if;
 exception

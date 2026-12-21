@@ -101,3 +101,15 @@ test('pendências do NRE ficam no final, excluem aulas sem vínculo e somem ao a
  assert.match(root.innerHTML,/Nenhuma aula para esta seleção/);
  window.FarolSchedule.unmount();
 });
+
+test('dois marcadores por disciplina mantêm nomes distintos e a mesma sigla curricular',async()=>{
+ const store=scheduleStore(async()=>({
+   disciplinas:[{id:1,abreviado:'LPOR'},{id:2,abreviado:'MAT'},{id:3,abreviado:'LESP'}],
+   professores:[1,2,3].flatMap(id=>[1,2].map(numero=>({
+     id:id*10+numero,teste_disciplina:id,numero_marcador:numero
+   })))
+ }));
+ const {professores}=await store({op:'listar'});
+ assert.deepEqual(professores.map(p=>p.nome),['x_LESP','x_LESP2','x_LPORT','x_LPORT2','x_MAT','x_MAT2']);
+ assert.ok(professores.every(p=>p.nome===p.apelido&&p.disciplinaPendente===Math.floor(p.id/10)));
+});

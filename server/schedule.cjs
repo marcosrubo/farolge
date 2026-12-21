@@ -52,9 +52,11 @@ function scheduleStore(call,key,seal,unseal){
     }
     const data=await call('rpc/he_cadastro','POST','',{p},'return=representation');
     if(data.error)return data;
-    data.professores=data.professores.map(({id,dados,teste_disciplina})=>{
+    data.professores=data.professores.map(({id,dados,teste_disciplina,numero_marcador})=>{
       if(teste_disciplina){
-        const nome='x_'+data.disciplinas.find(d=>d.id===teste_disciplina).abreviado;
+        const sigla=data.disciplinas.find(d=>d.id===teste_disciplina).abreviado;
+        const base=numero_marcador&&sigla.toUpperCase()==='LPOR'?'LPORT':sigla;
+        const nome='x_'+base+(numero_marcador===2?'2':'');
         return {id,nome,apelido:nome,disciplinaPendente:teste_disciplina};
       }
       return {id,...unseal(dados,key,'he_professores')};
