@@ -16,8 +16,8 @@ window.FarolSchedule=(()=>{
   const table=(heads,rows,empty)=>rows.length?`<div class="he-scroll"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${value}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:`<p class="he-empty">${empty}</p>`;
   const input=(name,label,value='',type='text')=>`<label>${label}<input name="${name}" type="${type}" required ${type==='number'?'min="1" step="1"':'maxlength="120"'} value="${esc(value)}"></label>`;
   const select=(name,label,rows,value,blank='')=>`<label>${label}<select name="${name}" ${name==='professor'?'':'required'}>${blank?`<option value="">${blank}</option>`:''}${rows.map(r=>`<option value="${r.id}" ${r.id===value?'selected':''}>${esc(r.nome)}</option>`).join('')}</select></label>`;
-  let controller;
-  function unmount(){controller?.abort();controller=null;}
+  let controller,canLeave;
+  function unmount(){controller?.abort();controller=canLeave=null;}
   function mount(root){
     unmount();
     controller=new AbortController();
@@ -25,7 +25,7 @@ window.FarolSchedule=(()=>{
     let db,tab='professores',edit=null,copy=null,scenario=null,group=null,busy=false,shift=null;
     const find=(key,id)=>db[key].find(r=>r.id===id);
     const name=(key,id)=>esc(find(key,id)?.nome);
-    const actions=r=>`<div class="he-actions">${button('edit','Editar',r.id)}${button('delete','Excluir',r.id)}</div>`;
+    const actions=r=>r.teste?'<span>Teste</span> '+button('delete','Excluir',r.id):`<div class="he-actions">${button('edit','Editar',r.id)}${button('delete','Excluir',r.id)}</div>`;
     const form=(content,label='Salvar')=>`<form>${content}<button class="he-active">${label}</button>${edit||copy?button('cancel','Cancelar'):''}</form>`;
     const turn=value=>select('turno','Turno',db.turnos,value);
     function catalog(){
@@ -55,6 +55,74 @@ window.FarolSchedule=(()=>{
         (choices.length||edit?form(subject+input('aulas','Aulas por semana',edit?.aulas,'number'),edit?'Salvar alterações':'Adicionar à grade'):'')+
         table(['Disciplina','Aulas por semana','Ações'],rows.map(r=>[name('disciplinas',r.disciplina),r.aulas,actions(r)]),'Adicione a primeira disciplina desta turma.');
     }
+    const days=['Segunda','Terça','Quarta','Quinta','Sexta'];
+    const marks={D:'Disponível',X:'Não disponível',H:'Hora atividade'};
+    let view='',teacher=null,paint='D',draft=null,reportTeacher=0;
+    function heading(){
+      if(tab!=='cenarios')return `<h2>${tabs[tab]}</h2>`;
+      return `<div class="he-actions he-tools"><h2>Cenários</h2>
+        ${button('view','Aulas do Professor','report',view==='report')}
+        ${button('view','Disponibilidades','week',view==='week')}
+        ${view?button('view','Voltar aos vínculos'):''}</div>`;
+    }
+    function report(rows,current){
+      const entries=rows.filter(r=>r.professor).map(r=>({
+        professor:r.professor,nome:find('professores',r.professor).nome,aulas:r.aulas,
+        disciplina:find('disciplinas',r.disciplina).nome,turma:find('turmas',r.turma).nome
+      }));
+      const cmp=(a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'});
+      entries.sort((a,b)=>cmp(a.nome,b.nome)||cmp(a.turma,b.turma)||cmp(a.disciplina,b.disciplina));
+      const staff=db.professores.filter(p=>entries.some(e=>e.professor===p.id));
+      if(!staff.some(p=>p.id===reportTeacher))reportTeacher=0;
+      const shown=entries.filter(r=>!reportTeacher||r.professor===reportTeacher);
+      return select('reportTeacher','Professor',[{id:0,nome:'Todos os professores'},...staff],reportTeacher)+
+        `<h3>${total(shown)} aulas semanais · ${shown.length} atribuições</h3>`+
+        table(['Professor','Qtde de aulas','Disciplina','Turma','Período'],
+          shown.map(r=>[esc(r.nome),r.aulas,esc(r.disciplina),esc(r.turma),name('turnos',current.turno)]),
+          'Não há professores vinculados neste cenário.');
+    }
+    function week(rows,current){
+      if(!db.disponibilidades)return '<p>Execute a atualização de disponibilidades no Supabase e clique em Atualizar.</p>';
+      const staff=db.professores.filter(p=>rows.some(r=>r.professor===p.id));
+      if(!staff.length)return '<p>Atribua uma disciplina a um professor neste cenário para marcar a disponibilidade.</p>';
+      if(!staff.some(p=>p.id===teacher))teacher=staff[0].id;
+      const hours=db.horarios.filter(h=>h.turno===current.turno);
+      if(!hours.length)return '<p>Turno sem horários cadastrados.</p>';
+      const saved=db.disponibilidades.filter(x=>x.cenario===scenario&&x.professor===teacher);
+      const slots=hours.map(h=>[h.aula+'ª · '+esc(h.inicio.slice(0,5))+' às '+esc(h.fim.slice(0,5)),
+        ...days.map((day,i)=>{
+          const key=h.aula+'-'+(i+1);
+          const state=draft?.[key]||saved.find(x=>x.aula===h.aula&&x.dia===i+1)?.estado||'D';
+          return `<button type="button" data-action="slot" data-id="${key}" data-state="${state}"
+            aria-label="${day}, ${h.aula}ª aula, ${marks[state]}" title="${marks[state]}">${state}</button>`;
+        })]);
+      const selected=rows.filter(r=>r.professor===teacher);
+      return `<div class="he-line">${select('teacher','Professor',staff,teacher)}
+        <strong>${total(selected)} aulas semanais · ${name('turnos',current.turno)}</strong></div>
+        <div class="he-actions he-paint" role="group" aria-label="Assinalar">
+        <strong>Assinalar</strong>${Object.entries(marks).map(([code,label])=>
+          `<button type="button" data-action="paint" data-id="${code}" aria-pressed="${paint===code}">${code} · ${label}</button>`).join('')}</div>
+        <p>Escolha uma opção e clique nos horários. Use D para liberar um horário novamente.</p>
+        <div class="he-week">${table(['Aula',...days],slots,'')}</div>
+        <div class="he-actions he-save">${button('saveWeek','Salvar disponibilidades','',true)}
+        ${draft?button('discard','Desfazer alterações')+'<span role="status">Alterações não salvas</span>':''}</div>`;
+    }
+    function saveWeek(){
+      const turno=find('cenarios',scenario).turno;
+      const saved=db.disponibilidades.filter(x=>x.cenario===scenario&&x.professor===teacher);
+      const semana=db.horarios.filter(h=>h.turno===turno).flatMap(({aula})=>days.map((_,i)=>{
+        const dia=i+1;
+        const estado=draft?.[aula+'-'+dia]||saved.find(x=>x.aula===aula&&x.dia===dia)?.estado||'D';
+        return {dia,aula,estado};
+      }));
+      return request({op:'disponibilidade',cenario:scenario,professor:teacher,semana});
+    }
+    function resetWeek(){
+      if(draft&&!confirm('Descartar as alterações de disponibilidade ainda não salvas?'))return false;
+      draft=null;
+      paint='D';
+      return true;
+    }
     function scenarios(){
       const current=find('cenarios',scenario)||db.cenarios[0];
       scenario=current?.id;
@@ -62,13 +130,15 @@ window.FarolSchedule=(()=>{
       const creation=form(input('nome','Nome do cenário',copy?'Cópia de '+copy.nome:edit?.nome)+
         (base?`<strong>${name('turnos',base.turno)}</strong>`:turn())+input('inicio','Válido a partir de',edit?.inicio,'date'),
         copy?'Salvar cópia':edit?'Salvar alterações':'Criar cenário');
-      if(base||!current)return creation+'<p>'+ (copy?'A cópia terá as mesmas aulas e professores do cenário selecionado.':edit?'Os vínculos serão mantidos.':'O novo cenário usa a grade atual das turmas do turno escolhido.')+'</p>';
+      if(base||!current)return creation+'<p>'+ (copy?'A cópia terá as mesmas aulas, disponibilidades e professores do cenário selecionado.':edit?'Os vínculos serão mantidos.':'O novo cenário usa a grade atual das turmas do turno escolhido.')+'</p>';
       const options=db.cenarios.map(r=>({id:r.id,nome:date(r.inicio)+' · '+find('turnos',r.turno).nome+' · '+r.nome}));
       const rows=db.vinculos.filter(r=>r.cenario===scenario);
+      if(view)return `<div class="he-scenario">${select('scenario','Cenário',options,scenario)}</div>`+
+        (view==='report'?report(rows,current):week(rows,current));
       const filters=groups(current.turno,rows);
       const pending=rows.filter(r=>!r.professor).length;
       const list=rows.filter(r=>r.turma===group);
-      const staff=db.professores.map(r=>({id:r.id,nome:r.nome+' ('+r.apelido+')'}));
+      const staff=db.professores.map(r=>({id:r.id,nome:r.nome===r.apelido?r.nome:r.nome+' ('+r.apelido+')'}));
       return `<details><summary>+ Novo cenário</summary>${creation}</details>
         <div class="he-actions">${select('scenario','Cenário',options,scenario)}
         ${button('copy','Copiar cenário',scenario)}${actions(current)}</div>
@@ -94,7 +164,7 @@ window.FarolSchedule=(()=>{
       root.innerHTML=`<div class="he-line"><h1>HORÁRIO escolar</h1>${button('reload','Atualizar')}</div>
         <div class="he-actions he-tabs">${Object.entries(tabs).map(([key,label])=>button('tab',label,key,key===tab)).join('')}</div>
         <div role="status" class="${error?'he-error':''}">${esc(message)}</div>
-        ${db?`<section class="he-panel"><h2>${tabs[tab]}</h2>${content()}</section>`:''}`;
+        ${db?`<section class="he-panel">${heading()}${content()}</section>`:''}`;
     }
     async function request(data={op:'listar'}){
       if(busy)return;
@@ -109,7 +179,7 @@ window.FarolSchedule=(()=>{
           body:JSON.stringify({...data,type:'personal',versao:db?.parametros.versao})});
         if(signal.aborted)return;
         if([401,403].includes(res.status)){
-          db=edit=copy=null;
+          db=edit=copy=draft=null;
           return render('Acesso indisponível. Confira sua conexão e a permissão do módulo.',true);
         }
         const result=await res.json();
@@ -121,6 +191,7 @@ window.FarolSchedule=(()=>{
           status.textContent=errors[result.error];
           return;
         }
+        if(data.op==='disponibilidade')draft=null;
         db=result;
         edit=copy=null;
         if(db.cenario)scenario=db.cenario;
@@ -133,6 +204,18 @@ window.FarolSchedule=(()=>{
       const b=event.target.closest('[data-action]');
       if(!b||busy)return;
       const {action,id}=b.dataset;
+      if(action==='saveWeek')return saveWeek();
+      if(action==='paint'||action==='slot'){
+        const scroll=root.querySelector('.he-week .he-scroll').scrollLeft;
+        if(action==='paint')paint=id;
+        else draft={...draft,[id]:paint};
+        render();
+        root.querySelector('.he-week .he-scroll').scrollLeft=scroll;
+        root.querySelector(`[data-action="${action}"][data-id="${id}"]`)?.focus({preventScroll:true});
+        return;
+      }
+      if(action==='discard'){draft=null;return render();}
+      if(!resetWeek())return;
       if(action==='reload')return request();
       if(!db)return;
       if(action==='delete'){
@@ -144,7 +227,8 @@ window.FarolSchedule=(()=>{
         return;
       }
       edit=copy=null;
-      if(action==='tab')tab=id;
+      if(action==='tab'){tab=id;view='';}
+      if(action==='view'){view=id;reportTeacher=0;}
       if(action==='group')group=+id;
       if(action==='edit')edit=find(tab,+id);
       if(action==='copy')copy=find(tab,+id);
@@ -154,7 +238,10 @@ window.FarolSchedule=(()=>{
     root.addEventListener('change',event=>{
       const el=event.target;
       if(el.name==='professor')return request({op:'vincular',id:+el.closest('[data-link]').dataset.link,cenario:scenario,professor:+el.value||null});
-      if(el.name==='scenario')scenario=+el.value;
+      if(['scenario','teacher'].includes(el.name)&&!resetWeek())return render();
+      if(el.name==='teacher')teacher=+el.value;
+      else if(el.name==='reportTeacher')reportTeacher=+el.value;
+      else if(el.name==='scenario'){scenario=+el.value;reportTeacher=0;}
       else if(el.name==='shift')shift=+el.value;
       else return;
       edit=copy=null;
@@ -168,8 +255,12 @@ window.FarolSchedule=(()=>{
       if(tab==='cenarios'&&(copy||edit))data.turno=(copy||edit).turno;
       request({...data,op:tab,id:edit?.id,origem:copy?.id});
     },{signal});
+    canLeave=resetWeek;
+    window.addEventListener?.('beforeunload',event=>{
+      if(draft){event.preventDefault();event.returnValue='';}
+    },{signal});
     render();
     request();
   }
-  return {mount,unmount};
+  return {mount,unmount,canLeave:()=>canLeave?.()??true};
 })();

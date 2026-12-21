@@ -498,6 +498,10 @@ document.querySelector('#navigation').addEventListener('click',event=>{
   if(hash===location.hash)window.FarolRefreshConnections?.();
 });
 window.addEventListener('hashchange',event=>{
+  if(window.FarolSchedule?.canLeave?.()===false){
+    window.history.replaceState(null,'','#horario-escolar');
+    return;
+  }
   if(agendaExited){
     resumeAgenda();
     return;

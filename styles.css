@@ -477,3 +477,29 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
  #schedule-board form label{width:100%}
  #schedule-board .he-tabs button{flex:auto}
 }
+
+/* Cenários e disponibilidade semanal */
+#schedule-board .he-tools{align-items:center;margin-bottom:20px}
+#schedule-board .he-tools h2{margin:0 12px 0 0}
+#schedule-board .he-scenario{padding:14px;background:#f4f7f3;border-radius:10px;margin-bottom:16px}
+#schedule-board .he-paint{align-items:center}
+#schedule-board [data-state=D],#schedule-board .he-paint [data-id=D]{background:#e6f5eb;color:#155539;border-color:#c3e0cc}
+#schedule-board [data-state=X],#schedule-board .he-paint [data-id=X]{background:#ffebe7;color:#902f24;border-color:#f3c6bf}
+#schedule-board [data-state=H],#schedule-board .he-paint [data-id=H]{background:#e7effe;color:#214882;border-color:#cadcf9}
+#schedule-board .he-paint [aria-pressed=true]{box-shadow:0 0 0 2px currentColor;font-weight:700}
+#schedule-board .he-paint [aria-pressed=true]::before{content:"✓ "}
+#schedule-board .he-week table{table-layout:fixed;min-width:570px}
+#schedule-board .he-week :is(td,th){padding:5px;text-align:center;min-width:0}
+#schedule-board .he-week :is(td,th):first-child{width:150px;text-align:left;position:sticky;left:0;background:white;font-weight:600}
+#schedule-board .he-week button{width:100%;min-height:41px;font-size:15px}
+#schedule-board .he-week button:hover{box-shadow:inset 0 0 0 2px currentColor}
+#schedule-board .he-save{align-items:center;margin-top:16px}
+#schedule-board .he-save [role=status]{padding:0}
+@media(max-width:650px){
+ #schedule-board .he-week table{min-width:315px;font-size:11px}
+ #schedule-board .he-week :is(td,th){padding:3px 1px}
+ #schedule-board .he-week :is(td,th):first-child{width:72px}
+ #schedule-board .he-week button{padding:3px}
+ #schedule-board .he-paint strong{width:100%}
+ #schedule-board .he-paint button{padding:8px;font-size:12px}
+}

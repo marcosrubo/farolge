@@ -3,7 +3,7 @@ const operations={
   listar:[], professores:['nome','apelido'], disciplinas:['nome','abreviado'],
   turmas:['nome','turno'], grades:['turma','disciplina','aulas'],
   cenarios:['nome','inicio','turno'], vincular:['id','cenario','professor'],
-  sincronizar:['cenario'], parametros:['maximo'], excluir:['id','tabela']
+  disponibilidade:['cenario','professor'], sincronizar:['cenario'], parametros:['maximo'], excluir:['id','tabela']
 };
 const editable=['professores','disciplinas','turmas','grades','cenarios'];
 function command(body){
@@ -29,6 +29,17 @@ function command(body){
       row[field]=value;
     }
   }
+  if(op==='disponibilidade'){
+    if(!row.professor||!Array.isArray(body.semana)||!body.semana.length||body.semana.length>500)fail();
+    const seen=new Set();
+    row.semana=body.semana.map(slot=>{
+      const {dia,aula,estado}=slot||{};
+      if(!Number.isInteger(dia)||dia<1||dia>5||!Number.isInteger(aula)||aula<1||aula>2147483647
+        ||!['D','X','H'].includes(estado)||seen.has(dia+':'+aula))fail();
+      seen.add(dia+':'+aula);
+      return {dia,aula,estado};
+    });
+  }
   return row;
 }
 function scheduleStore(call,key,seal,unseal){
@@ -41,7 +52,13 @@ function scheduleStore(call,key,seal,unseal){
     }
     const data=await call('rpc/he_cadastro','POST','',{p},'return=representation');
     if(data.error)return data;
-    data.professores=data.professores.map(({id,dados})=>({id,...unseal(dados,key,'he_professores')}))
+    data.professores=data.professores.map(({id,dados,teste_disciplina})=>{
+      if(teste_disciplina){
+        const nome='x_'+data.disciplinas.find(d=>d.id===teste_disciplina).abreviado;
+        return {id,nome,apelido:nome,teste:true};
+      }
+      return {id,...unseal(dados,key,'he_professores')};
+    })
       .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
     return data;
   };

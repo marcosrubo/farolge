@@ -683,3 +683,11 @@ Antes de publicar, execute [module-access.sql](database/module-access.sql) atual
 5. Parâmetros guarda o máximo diário por professor e turma, inicialmente 2. Geração e relatório ficam para a próxima etapa.
 
 O servidor verifica a permissão a cada operação e cifra nome e apelido com a chave já existente. A função he_cadastro grava cada operação em uma transação e confere a versão global. Se outro usuário salvou, atualize antes de editar. Na Vercel, confira o cadastro, a cópia, a edição independente dos vínculos e o acesso em celular.
+
+### Aulas do Professor e Disponibilidades
+
+Para a instalação existente, aplique `database/schedule-availability.sql` depois de `database/schedule.sql`. A atualização substitui he_cadastro e inicializa a semana de quem já tem atribuições. Publique o frontend e o servidor com a revisão 67 da política antes de cadastrar os professores fictícios. Para os testes, execute `database/schedule-test-teachers.sql` depois das grades e dos dois cenários. O arquivo combinado de entrega contém as duas etapas SQL nessa ordem e pode ser usado após publicar o código. Não reaplique o SQL antigo por cima da atualização.
+
+O cadastro de teste usa um identificador por disciplina, com nome e apelido derivados da sigla. A carga restringe as atribuições a Teste 1 M e Teste 1 T de 01/01/2027, completa pares ausentes da grade e preserva a quantidade de aulas dos pares existentes. Se encontrar outro professor atribuído, interrompe a carga de teste. A atualização da estrutura é independente. Não há gravação de dados pessoais em texto aberto.
+
+Em Cenários, Aulas do Professor mostra as atribuições do cenário selecionado, com filtro por professor. Em Disponibilidades, selecione o cenário e o professor, escolha D (disponível), X (não disponível) ou H (hora atividade), marque as células e clique em Salvar disponibilidades. Cada professor recebe todos os horários do turno de segunda a sexta no primeiro vínculo, inicialmente D. Remover e reatribuir aulas preserva as marcações. A cópia tem sua própria semana. Excluir o cenário ou o cadastro de professor apaga suas respectivas disponibilidades.
