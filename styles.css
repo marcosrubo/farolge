@@ -503,3 +503,4 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
  #schedule-board .he-paint strong{width:100%}
  #schedule-board .he-paint button{padding:8px;font-size:12px}
 }
+#schedule-board .he-pending{display:inline-block;padding:4px 9px;border-radius:6px;background:#fff1cd;color:#714608;font-weight:650;white-space:nowrap}

@@ -25,7 +25,7 @@ window.FarolSchedule=(()=>{
     let db,tab='professores',edit=null,copy=null,scenario=null,group=null,busy=false,shift=null;
     const find=(key,id)=>db[key].find(r=>r.id===id);
     const name=(key,id)=>esc(find(key,id)?.nome);
-    const actions=r=>r.teste?'<span>Teste</span> '+button('delete','Excluir',r.id):`<div class="he-actions">${button('edit','Editar',r.id)}${button('delete','Excluir',r.id)}</div>`;
+    const actions=r=>r.disciplinaPendente?'<span class="he-pending">A distribuir</span>':`<div class="he-actions">${button('edit','Editar',r.id)}${button('delete','Excluir',r.id)}</div>`;
     const form=(content,label='Salvar')=>`<form>${content}<button class="he-active">${label}</button>${edit||copy?button('cancel','Cancelar'):''}</form>`;
     const turn=value=>select('turno','Turno',db.turnos,value);
     function catalog(){
@@ -65,21 +65,34 @@ window.FarolSchedule=(()=>{
         ${button('view','Disponibilidades','week',view==='week')}
         ${view?button('view','Voltar aos vínculos'):''}</div>`;
     }
+    function distribution(rows){
+      const pending=rows.filter(r=>find('professores',r.professor)?.disciplinaPendente);
+      const empty=rows.filter(r=>!r.professor);
+      return `<strong>${total(rows)-total(pending)-total(empty)} aulas com professor · ${total(pending)} a distribuir pelo NRE · ${total(empty)} sem vínculo</strong>`;
+    }
     function report(rows,current){
-      const entries=rows.filter(r=>r.professor).map(r=>({
-        professor:r.professor,nome:find('professores',r.professor).nome,aulas:r.aulas,
-        disciplina:find('disciplinas',r.disciplina).nome,turma:find('turmas',r.turma).nome
-      }));
+      const entries=rows.map(r=>{
+        const teacher=find('professores',r.professor);
+        return {
+          professor:r.professor,nome:teacher?.nome||'Sem vínculo',aulas:r.aulas,
+          order:!teacher?1:teacher.disciplinaPendente?2:0,
+          disciplina:find('disciplinas',r.disciplina).nome,turma:find('turmas',r.turma).nome
+        };
+      });
       const cmp=(a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'});
-      entries.sort((a,b)=>cmp(a.nome,b.nome)||cmp(a.turma,b.turma)||cmp(a.disciplina,b.disciplina));
+      entries.sort((a,b)=>a.order-b.order||cmp(a.nome,b.nome)||cmp(a.turma,b.turma)||cmp(a.disciplina,b.disciplina));
       const staff=db.professores.filter(p=>entries.some(e=>e.professor===p.id));
-      if(!staff.some(p=>p.id===reportTeacher))reportTeacher=0;
-      const shown=entries.filter(r=>!reportTeacher||r.professor===reportTeacher);
-      return select('reportTeacher','Professor',[{id:0,nome:'Todos os professores'},...staff],reportTeacher)+
-        `<h3>${total(shown)} aulas semanais · ${shown.length} atribuições</h3>`+
+      const options=[{id:0,nome:'Todas as aulas'},{id:-1,nome:'A distribuir pelo NRE (x_)'},
+        {id:-2,nome:'Sem vínculo'},...staff];
+      if(!options.some(p=>p.id===reportTeacher))reportTeacher=0;
+      const shown=entries.filter(r=>reportTeacher===-1?r.order===2:reportTeacher===-2?r.order===1:
+        !reportTeacher||r.professor===reportTeacher);
+      return `<p>${distribution(rows)}</p>`+select('reportTeacher','Professor ou situação',options,reportTeacher)+
+        `<h3>${total(shown)} aulas semanais · ${shown.length} ${shown.length===1?'registro':'registros'}</h3>`+
         table(['Professor','Qtde de aulas','Disciplina','Turma','Período'],
-          shown.map(r=>[esc(r.nome),r.aulas,esc(r.disciplina),esc(r.turma),name('turnos',current.turno)]),
-          'Não há professores vinculados neste cenário.');
+          shown.map(r=>[r.order===2?`<span class="he-pending">${esc(r.nome)}</span>`:esc(r.nome),
+            r.aulas,esc(r.disciplina),esc(r.turma),name('turnos',current.turno)]),
+          'Nenhuma aula para esta seleção.');
     }
     function week(rows,current){
       if(!db.disponibilidades)return '<p>Execute a atualização de disponibilidades no Supabase e clique em Atualizar.</p>';
@@ -136,18 +149,17 @@ window.FarolSchedule=(()=>{
       if(view)return `<div class="he-scenario">${select('scenario','Cenário',options,scenario)}</div>`+
         (view==='report'?report(rows,current):week(rows,current));
       const filters=groups(current.turno,rows);
-      const pending=rows.filter(r=>!r.professor).length;
       const list=rows.filter(r=>r.turma===group);
-      const staff=db.professores.map(r=>({id:r.id,nome:r.nome===r.apelido?r.nome:r.nome+' ('+r.apelido+')'}));
+      const staff=db.professores.map(r=>({id:r.id,disciplinaPendente:r.disciplinaPendente,nome:r.disciplinaPendente?r.nome+' · A distribuir':r.nome===r.apelido?r.nome:r.nome+' ('+r.apelido+')'}));
       return `<details><summary>+ Novo cenário</summary>${creation}</details>
         <div class="he-actions">${select('scenario','Cenário',options,scenario)}
         ${button('copy','Copiar cenário',scenario)}${actions(current)}</div>
-        <div class="he-line"><strong>${rows.length-pending} de ${rows.length} vínculos preenchidos no turno</strong>
+        <div class="he-line">${distribution(rows)}
         ${button('sync','Atualizar pela grade')}</div>${filters}
         <h3>Turma ${name('turmas',group)} · ${total(list)} aulas semanais</h3>
-        <p>${staff.length?'A seleção de professor é salva automaticamente.':'Cadastre professores para atribuir as aulas.'}</p>`+
+        <p>${staff.length?'Use x_ para marcar aulas a distribuir pelo NRE. A seleção é salva automaticamente.':'Cadastre professores para atribuir as aulas.'}</p>`+
         table(['Disciplina','Aulas por semana','Professor'],list.map(r=>[name('disciplinas',r.disciplina),r.aulas,
-          `<div data-link="${r.id}">${select('professor','Professor de '+name('disciplinas',r.disciplina),staff,r.professor,'Sem vínculo')}</div>`]),
+          `<div data-link="${r.id}">${select('professor','Professor de '+name('disciplinas',r.disciplina),staff.filter(p=>!p.disciplinaPendente||p.disciplinaPendente===r.disciplina||p.id===r.professor),r.professor,'Sem vínculo')}</div>`]),
           'Nenhuma aula neste cenário para a turma. Confira a grade e use “Atualizar pela grade”.');
     }
     function content(){

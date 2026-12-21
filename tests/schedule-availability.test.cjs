@@ -15,13 +15,13 @@ test('semana valida dia, professor, marcação e unicidade das células',()=>{
  assert.deepEqual(command({...item,semana:[slot]}),{...item,semana:[slot]});
 });
 
-test('apenas a disciplina de teste produz nome e apelido sintéticos',async()=>{
+test('marcadores por disciplina aparecem depois de professores com nomes iniciados em Z',async()=>{
  const store=scheduleStore(async()=>({
    disciplinas:[{id:3,abreviado:'BIO'}],
    professores:[{id:1,dados:'cifrado'},{id:2,teste_disciplina:3,dados:'x_BIO'}]
- }),null,null,dados=>{assert.equal(dados,'cifrado');return {nome:'Pessoa',apelido:'P'};});
+ }),null,null,dados=>{assert.equal(dados,'cifrado');return {nome:'Zélia',apelido:'P'};});
  assert.deepEqual((await store({op:'listar'})).professores,[
-   {id:1,nome:'Pessoa',apelido:'P'},{id:2,nome:'x_BIO',apelido:'x_BIO',teste:true}
+   {id:1,nome:'Zélia',apelido:'P'},{id:2,nome:'x_BIO',apelido:'x_BIO',disciplinaPendente:3}
  ]);
 });
 
@@ -63,5 +63,41 @@ test('aulas ordenadas e semana D/X/H por professor e turno',async()=>{
  assert.doesNotMatch(root.innerHTML,/07:20/);
  assert.match(root.innerHTML,/13:15/);
  assert.match(root.innerHTML,/data-id="5-4" data-state="H"/);
+ window.FarolSchedule.unmount();
+});
+
+test('pendências do NRE ficam no final, excluem aulas sem vínculo e somem ao atribuir',async()=>{
+ const data={
+   professores:[{id:1,nome:'Zélia',apelido:'Z'},{id:2,nome:'x_BIO',apelido:'x_BIO',disciplinaPendente:3}],
+   disciplinas:[{id:3,nome:'Biologia'},{id:4,nome:'Arte'}],
+   turmas:[{id:1,turno:1,nome:'8A'},{id:2,turno:1,nome:'9A'}],
+   turnos:[{id:1,nome:'Manhã'}],parametros:{versao:1},
+   cenarios:[{id:1,nome:'Distribuição',inicio:'2027-01-01',turno:1}],
+   vinculos:[
+     {id:1,cenario:1,turma:1,disciplina:3,professor:2,aulas:3},
+     {id:2,cenario:1,turma:2,disciplina:3,professor:1,aulas:2},
+     {id:3,cenario:1,turma:1,disciplina:4,professor:null,aulas:4}
+   ]
+ };
+ const listeners={},window={};
+ const root={querySelector:()=>({}),addEventListener:(event,fn)=>listeners[event]=fn};
+ const click=(action,id)=>listeners.click({target:{closest:()=>({dataset:{action,id}})}});
+ vm.runInNewContext(fs.readFileSync('schedule.js','utf8'),{window,AbortController,
+  fetch:async()=>({ok:true,json:async()=>data})
+ });
+ window.FarolSchedule.mount(root);
+ await new Promise(resolve=>setImmediate(resolve));
+ click('tab','cenarios');
+ assert.match(root.innerHTML,/2 aulas com professor · 3 a distribuir pelo NRE · 4 sem vínculo/);
+ assert.equal(root.innerHTML.match(/x_BIO · A distribuir/g).length,1);
+ click('view','report');
+ assert.match(root.innerHTML,/<tbody>.*Zélia.*Sem vínculo.*x_BIO/s);
+ listeners.change({target:{name:'reportTeacher',value:'-1'}});
+ assert.match(root.innerHTML,/3 aulas semanais · 1 registro/);
+ assert.doesNotMatch(root.innerHTML.split('<tbody>')[1],/Zélia|Sem vínculo|Arte/);
+ data.vinculos[0].professor=1;
+ await click('reload');
+ assert.match(root.innerHTML,/5 aulas com professor · 0 a distribuir pelo NRE · 4 sem vínculo/);
+ assert.match(root.innerHTML,/Nenhuma aula para esta seleção/);
  window.FarolSchedule.unmount();
 });

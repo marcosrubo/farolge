@@ -55,11 +55,12 @@ function scheduleStore(call,key,seal,unseal){
     data.professores=data.professores.map(({id,dados,teste_disciplina})=>{
       if(teste_disciplina){
         const nome='x_'+data.disciplinas.find(d=>d.id===teste_disciplina).abreviado;
-        return {id,nome,apelido:nome,teste:true};
+        return {id,nome,apelido:nome,disciplinaPendente:teste_disciplina};
       }
       return {id,...unseal(dados,key,'he_professores')};
     })
-      .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+      .sort((a,b)=>Number(Boolean(a.disciplinaPendente))-Number(Boolean(b.disciplinaPendente))
+        ||a.nome.localeCompare(b.nome,'pt-BR',{numeric:true}));
     return data;
   };
 }
