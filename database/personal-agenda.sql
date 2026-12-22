@@ -30,6 +30,7 @@ alter table public."CompromissosAgendaPessoal"
   add column if not exists compromisso_conjunto boolean not null default false,
   add column if not exists lembrete boolean not null default false,
   add column if not exists recorrencia_inicio date,
+  add column if not exists realizado_em timestamptz,
   alter column "Data" drop not null,
   alter column "Hora" drop not null;
 
@@ -66,6 +67,8 @@ create table if not exists public."DatasRecorrentesAgendaPessoal" (
   realizado boolean not null default false,
   primary key (compromisso, data_prevista)
 );
+alter table public."DatasRecorrentesAgendaPessoal"
+  add column if not exists realizado_em timestamptz;
 alter table public."DatasRecorrentesAgendaPessoal" enable row level security;
 revoke all on public."DatasRecorrentesAgendaPessoal" from public, anon, authenticated;
 grant select, insert, update, delete on public."DatasRecorrentesAgendaPessoal" to service_role;
@@ -169,6 +172,7 @@ as $$
 declare
   v_group uuid;
   v_member_group uuid;
+  v_observed_now timestamp;
   v_now timestamp;
   v_status text;
   v_entries jsonb;
@@ -184,6 +188,7 @@ declare
   v_date date;
   v_from date;
   v_until date;
+  v_realized_offset integer := 0;
   v_listing boolean := p_operation in ('list', 'list-with-reminders');
   v_combined boolean := p_filter = 'Atrasado/Agendado + Recorrente';
   v_reminder boolean := p_operation in ('create-reminder', 'edit-reminder');
@@ -247,7 +252,9 @@ begin
 
   if p_operation = 'update-status' then
     update public."CompromissosAgendaPessoal"
-      set "Status" = p_status, autor_email = coalesce(autor_email, p_email), revisao = revisao + 1
+      set "Status" = p_status, autor_email = coalesce(autor_email, p_email), revisao = revisao + 1,
+        realizado_em = case when p_status = 'Realizado' and "Status" <> 'Realizado'
+          then clock_timestamp() else realizado_em end
       where id = p_id and "Grupo" = v_group and revisao = p_revision
         and (p_status = 'Arquivado' or (p_status = 'Realizado' and recorrencia is null));
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
@@ -270,7 +277,8 @@ begin
     return jsonb_build_object('saved', true);
   end if;
 
-  v_now := date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo');
+  v_observed_now := clock_timestamp() at time zone 'America/Sao_Paulo';
+  v_now := date_trunc('minute', v_observed_now);
 
   if p_operation = 'calendar' then
     if p_date is null or p_date not between date '0001-01-01' and date '9999-12-31' then
@@ -348,9 +356,12 @@ begin
       if (not v_current_date or v_index > v_summary.futuro) and not exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = p_id and data_prevista = p_date
       ) then return jsonb_build_object('error', 'invalid_agenda_occurrence'); end if;
-      insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista, realizado)
-        values (p_id, p_date, p_done)
-        on conflict (compromisso, data_prevista) do update set realizado = excluded.realizado;
+      insert into public."DatasRecorrentesAgendaPessoal" as registro (compromisso, data_prevista, realizado, realizado_em)
+        values (p_id, p_date, p_done, case when p_done then clock_timestamp() end)
+        on conflict (compromisso, data_prevista) do update set
+          realizado = excluded.realizado,
+          realizado_em = case when registro.realizado = excluded.realizado then registro.realizado_em
+            else excluded.realizado_em end;
       if p_done and v_current_date then
         v_date := public.farol_agenda_data(v_item.recorrencia_inicio, v_item.recorrencia, v_item.recorrencia_valor, v_index + 1);
         if v_date is not null then
@@ -390,6 +401,7 @@ begin
       select prevista, anterior from pagina order by prevista limit 21 offset (p_offset - v_skip)
     )
     select coalesce(jsonb_agg(jsonb_build_object('date', prevista, 'done', coalesce(registro.realizado, false),
+      'late', not coalesce(registro.realizado, false) and prevista + coalesce(v_item."Hora", time '23:59') < v_now,
       'previousSchedule', anterior) order by prevista), '[]'::jsonb) into v_entries
     from ordenada
     left join public."DatasRecorrentesAgendaPessoal" registro on registro.compromisso = p_id and registro.data_prevista = prevista;
@@ -440,6 +452,8 @@ begin
       update public."CompromissosAgendaPessoal"
         set "Data" = p_date, "Hora" = p_time, "Descrição" = p_description,
           "Status" = case when lembrete then "Status" else v_status end,
+          realizado_em = case when not lembrete and v_status = 'Realizado' and "Status" <> 'Realizado'
+            then clock_timestamp() else realizado_em end,
           recorrencia = p_recurrence, recorrencia_valor = p_recurrence_value, recorrencia_inicio = v_start, revisao = revisao + 1,
           autor_email = coalesce(autor_email, p_email),
           edicao_compartilhada = coalesce(p_shared_editing, edicao_compartilhada),
@@ -464,8 +478,21 @@ begin
   end if;
 
   if v_listing then
+    if p_filter = 'Realizado' and p_offset = 0 then
+      select case when min(ordem) < v_observed_now
+        then ((count(*) filter (where ordem >= v_observed_now))/50)::integer * 50 else 0 end
+        into v_realized_offset
+      from (
+        select coalesce("Data" + coalesce("Hora", time '23:59'), realizado_em at time zone 'America/Sao_Paulo') as ordem
+        from public."CompromissosAgendaPessoal"
+        where "Grupo" = v_group and "Status" = 'Realizado'
+          and (p_owner is null or p_owner = 'group' or responsavel_email = p_owner)
+          and (p_operation = 'list-with-reminders' or not lembrete)
+      ) realizados;
+    end if;
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', data, 'time', to_char(hora, 'HH24:MI'),
       'description', descricao, 'status', status_exibido, 'revision', revisao, 'occurrenceDate', ocorrencia,
+      'completedAt', realizado_em, 'beforeNow', ordem_realizado < v_observed_now,
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
@@ -474,15 +501,17 @@ begin
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
-      order by vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
+      order by ordem_realizado desc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
       select compromissos.*, primeiro, futuro, pendente, proxima, ocorrencia,
+        case when p_filter = 'Realizado' then coalesce(data + coalesce(hora, time '23:59'),
+          realizado_em at time zone 'America/Sao_Paulo') end as ordem_realizado,
         case when v_combined then coalesce(ocorrencia, data) + coalesce(hora, time '23:59') end as vencimento,
         case when ocorrencia is null then status
           when ocorrencia + coalesce(hora, time '23:59') < v_now then 'Atrasado' else 'Agendado' end as status_exibido
       from (
-        select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, revisao, recorrencia, recorrencia_valor,
+        select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, realizado_em, revisao, recorrencia, recorrencia_valor,
           responsavel_email, autor_email, compromisso_conjunto, lembrete, recorrencia_inicio, edicao_compartilhada,
           case when lembrete then 2 when recorrencia is not null then 1 else 0 end as ordem_recorrencia,
           case when "Status" in ('Realizado', 'Arquivado') then "Status"
@@ -515,10 +544,11 @@ begin
         or (p_filter = 'Lembretes' and status = 'Lembrete')
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
         or (v_combined and status in ('Atrasado', 'Agendado', 'Recorrente'))
-      order by vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
+      order by ordem_realizado desc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
       limit 51 offset p_offset
     ) pagina;
-    return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50, 'members', v_members);
+    return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50, 'members', v_members,
+      'realizedOffset', v_realized_offset);
   end if;
 
   return jsonb_build_object('error', 'invalid_agenda');

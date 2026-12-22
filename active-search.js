@@ -52,18 +52,24 @@
     return result;
   }
 
-  function setupDictation(button,feedback,field){
+  function setupDictation(button,feedback,field,{fieldLabel='Ação',iconOnly=false}={}){
     const supported=[window.SpeechRecognition,window.webkitSpeechRecognition].filter(api=>typeof api==='function');
     const [Recognition]=supported;
     const LocalRecognition=supported.find(api=>typeof api.available==='function'&&'processLocally' in api.prototype);
     const options={langs:['pt-BR'],processLocally:true};
     let recognition=null,disposed=false,busy=false;
     const hint=message=>{feedback.textContent=message;};
+    function label(text){
+      if(iconOnly){
+        button.setAttribute('aria-label',text);
+        button.title=text;
+      }else button.textContent=text;
+    }
     if(Recognition){
       hint('Você também pode usar o microfone do teclado. Quando o ditado local está indisponível, o navegador pode processar o áudio em um serviço externo.');
     }else{
       button.disabled=true;
-      hint('Para ditar, toque no campo Ação e use o microfone do teclado, se disponível.');
+      hint('Para ditar, toque no campo '+fieldLabel+' e use o microfone do teclado, se disponível.');
     }
 
     function start(useLocal){
@@ -73,7 +79,7 @@
       session.continuous=true;
       recognition=session;
       let failed=false,received=false,limitReached=false;
-      button.textContent='Parar de falar';
+      label('Parar de falar');
       hint('Ativando o microfone…');
       session.onstart=()=>{if(recognition===session)hint('Ouvindo…');};
       session.onresult=event=>{
@@ -111,20 +117,20 @@
       session.onend=()=>{
         if(recognition!==session)return;
         recognition=null;
-        button.textContent='Falar';
+        label('Falar');
         button.disabled=false;
-        if(limitReached)hint('A ação atingiu o limite de 5.000 caracteres.');
+        if(limitReached)hint('O campo '+fieldLabel+' atingiu o limite de '+field.maxLength.toLocaleString('pt-BR')+' caracteres.');
         else if(!failed)hint(received?'Revise o texto transcrito antes de salvar.':'Nenhuma fala foi transcrita.');
       };
       try{session.start();}
       catch{
         recognition=null;
-        button.textContent='Falar';
+        label('Falar');
         hint('Não foi possível ativar o ditado. Use o microfone do teclado, se disponível.');
       }
     }
 
-    button.addEventListener('click',async()=>{
+    async function toggle(){
       if(!Recognition||busy)return;
       if(recognition){
         button.disabled=true;
@@ -144,19 +150,25 @@
         if(!disposed)hint('Não foi possível iniciar o ditado. Use o microfone do teclado, se disponível.');
       }finally{
         busy=false;
-        button.disabled=false;
+        if(!disposed)button.disabled=false;
       }
-    });
+    }
+    button.disabled=!Recognition;
+    label('Falar');
+    button.addEventListener('click',toggle);
     return {
       get active(){return busy||Boolean(recognition);},
       dispose(){
         disposed=true;
+        button.removeEventListener('click',toggle);
         const session=recognition;
         recognition=null;
         session?.abort();
       }
     };
   }
+
+  window.FarolDictation={setup:setupDictation};
 
   function render(){
     dispose?.();

@@ -13,6 +13,8 @@
   const datesPageSize=20;
   const displayDate=value=>value.split('-').reverse().join('/');
   const agendaToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
+  const completionFormat=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+  const searchable=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
   const weekday=new Intl.DateTimeFormat('pt-BR',{weekday:'long',timeZone:'UTC'});
   function addDays(value,days){
     const date=new Date(value+'T00:00:00Z');
@@ -150,10 +152,11 @@
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     let groupMembers=[];
     let editReminder=false;
+    let dictation=null,searchTerm='';
     let datesItem=null,datesVersion=0,datesOffset=0,datesSaving=false;
     let dailyCenter='',dailyVersion=0;
     const pendingChanges=new Map();
-    const initialFilter='Atrasado/Agendado';
+    const initialFilter=combinedFilter;
     root.innerHTML=`
       <div class="agenda-heading">
         <h1 id="agenda-title">Agenda Pessoal</h1>
@@ -178,6 +181,10 @@
             ${status===initialFilter?'checked':''} ${status===combinedFilter?`aria-label="${status}"`:''}>
             <span>${status===combinedFilter?'+':status}</span></label>`).join('')}
         </div>
+        <form class="agenda-search">
+          <input class="form-control" type="search" maxlength="200" name="query" aria-label="Buscar pela descrição" placeholder="Buscar pela descrição">
+          <button class="button" type="submit">Localizar</button>
+        </form>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
         <p id="agenda-empty" hidden>Nenhum compromisso neste filtro.</p>
         <div class="button-row agenda-pages" hidden>
@@ -229,7 +236,16 @@
               </label>
             </fieldset>
           </div>
-          <label class="field">Descrição <textarea class="form-control" name="description" rows="4" maxlength="4000" required></textarea></label>
+          <div class="agenda-description-heading">
+            <label for="agenda-description">Descrição</label>
+            <button class="button" type="button" data-agenda-dictate aria-label="Falar" title="Falar" aria-describedby="agenda-voice-status">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/>
+              </svg>
+            </button>
+          </div>
+          <textarea class="form-control" id="agenda-description" name="description" rows="4" maxlength="4000" required></textarea>
+          <p id="agenda-voice-status" role="status"></p>
           <label class="field" id="agenda-status-field">Status
             <select class="form-control" name="status">
               <option value="automatic">Atrasado/Agendado conforme data e hora</option>
@@ -262,6 +278,7 @@
     const ownerFilter=find('#agenda-owner-filter');
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
+    const searchForm=find('.agenda-search'),searchInput=searchForm.elements.query;
     const dailyButton=find('.agenda-calendar-button'),daily=find('#agenda-daily');
     const dailyDays=find('.agenda-calendar-days'),dailyFeedback=find('#agenda-calendar-feedback');
     const dailyPrevious=find('[data-calendar-previous]'),dailyNext=find('[data-calendar-next]');
@@ -299,10 +316,12 @@
 
     function cancel(){
       generation++;
+      listVersion++;
       dailyVersion++;
       controller.abort();
       pendingChanges.clear();
       sharing.reset();
+      stopDictation();
       if(edit.open)edit.close();
       if(datesDialog.open)datesDialog.close();
     }
@@ -312,6 +331,8 @@
       controller=new AbortController();
       email=null;
       offset=0;
+      searchTerm='';
+      searchForm.reset();
       updateGroupMembers([]);
       list.replaceChildren();
       daily.hidden=true;
@@ -404,14 +425,15 @@
         const row=document.createElement('li');
         row.className='agenda-entry';
         row.dataset.status=entry.status;
+        if(entry.beforeNow)row.dataset.beforeNow='true';
         const header=document.createElement('div');
         header.className='agenda-entry-header';
         const schedule=schedules[entry.recurrence];
         if(!entry.reminder){
           const when=document.createElement('strong');
-          const dateLabel=schedule&&!entry.occurrenceDate
-            ?schedule.label+' · '+schedule.values[entry.recurrenceValue-1]
-            :displayDate(entry.occurrenceDate||entry.date);
+          const displayedDate=entry.occurrenceDate||(schedule?(entry.nextPending||entry.nextScheduled):entry.date);
+          const dateLabel=displayedDate?displayDate(displayedDate)
+            :schedule.label+' · '+schedule.values[entry.recurrenceValue-1];
           when.textContent=entry.time?dateLabel+' · '+entry.time:dateLabel;
           header.append(when);
         }
@@ -420,6 +442,12 @@
         const summary=document.createElement('div');
         summary.className='agenda-entry-summary';
         summary.append(description);
+        if(filter==='Realizado'&&entry.completedAt){
+          const completion=document.createElement('small');
+          completion.className='agenda-entry-owner';
+          completion.textContent='Realizado em '+completionFormat.format(new Date(entry.completedAt));
+          summary.append(completion);
+        }
         if(schedule){
           const details=document.createElement('small');
           details.className='agenda-entry-owner';
@@ -469,7 +497,8 @@
         list.append(row);
       }
       const empty=find('#agenda-empty');
-      empty.textContent=filter===reminderFilter?'Nenhum lembrete neste filtro.':'Nenhum compromisso neste filtro.';
+      empty.textContent=searchTerm?'Nenhum compromisso encontrado.':
+        filter===reminderFilter?'Nenhum lembrete neste filtro.':'Nenhum compromisso neste filtro.';
       empty.hidden=entries.length>0;
       pages.hidden=!offset&&!hasMore;
       previous.disabled=offset===0;
@@ -516,8 +545,16 @@
         datesList.replaceChildren();
         for(const item of result.dates){
           const row=document.createElement('li'),label=document.createElement('span');
-          label.textContent=displayDate(item.date)+' · '+(item.done?'Realizado':'Pendente')+
-            (item.previousSchedule?' · Calendário anterior':'');
+          label.textContent=displayDate(item.date);
+          if(item.done){
+            const check=document.createElement('span');
+            check.className='agenda-date-check';
+            check.setAttribute('aria-hidden','true');
+            check.textContent=' ✓';
+            label.append(check);
+          }
+          label.append(' · '+(item.done?'REALIZADO':'Pendente')+(item.previousSchedule?' · Calendário anterior':''));
+          if(item.late)label.className='agenda-date-late';
           row.append(label);
           if(!result.archived&&!result.readOnly)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
             ()=>{if(allowMaintenance(result.canMaintain,datesFeedback))setDateStatus(item,result.revision);}));
@@ -551,17 +588,40 @@
       }
     }
 
-    async function load(targetOffset=offset,notice=''){
+    async function searchEntries(owner,targetOffset,version){
+      const words=searchable(searchTerm).split(/\s+/);
+      const matches=[];
+      let sourceOffset=0,matched=0,result;
+      do{
+        result=await api('list-with-reminders',{filter:'Todos',offset:sourceOffset,owner});
+        if(version!==listVersion||email!==result.email)return result;
+        for(const entry of result.entries){
+          const description=searchable(entry.description);
+          if(!words.every(word=>description.includes(word)))continue;
+          if(matched>=targetOffset)matches.push(entry);
+          matched++;
+        }
+        sourceOffset+=pageSize;
+      }while(result.hasMore&&matches.length<=pageSize);
+      return {...result,entries:matches.slice(0,pageSize),hasMore:matches.length>pageSize};
+    }
+
+    async function load(targetOffset=offset,notice='',jumpToRealized=false){
       const version=++listVersion;
       const filter=currentFilter();
       const owner=ownerFilter.value;
       feedback.textContent='Carregando compromissos…';
       previous.disabled=next.disabled=true;
       try{
-        const result=await api('list-with-reminders',{filter,offset:targetOffset,owner});
+        const result=searchTerm?await searchEntries(owner,targetOffset,version)
+          :await api('list-with-reminders',{filter,offset:targetOffset,owner});
         if(version!==listVersion)return;
         if(email&&email!==result.email){
           reset(result.email);
+          return;
+        }
+        if(jumpToRealized&&!targetOffset&&result.realizedOffset>0){
+          load(result.realizedOffset,notice,true);
           return;
         }
         if(targetOffset&&result.entries.length===0){
@@ -576,6 +636,7 @@
         sharingShortcut.hidden=dailyButton.hidden=newEntry.hidden=ownerFilter.hidden=false;
         content.hidden=!daily.hidden;
         renderEntries(result.entries,result.hasMore,filter);
+        if(jumpToRealized)list.querySelector('[data-before-now]')?.scrollIntoView({block:'start'});
         feedback.textContent=notice;
       }catch(error){
         if(error.name==='AbortError'||version!==listVersion)return;
@@ -652,6 +713,11 @@
       const kind=editReminder?'lembrete':'compromisso';
       createId=item?null:crypto.randomUUID();
       editForm.reset();
+      stopDictation();
+      const dictateButton=find('[data-agenda-dictate]');
+      dictation=window.FarolDictation?.setup(dictateButton,find('#agenda-voice-status'),
+        editForm.elements.description,{fieldLabel:'Descrição',iconOnly:true});
+      if(!dictation)dictateButton.disabled=true;
       const defaultOwner=editReminder?ownerFilter.value:email;
       const owner=item?(item.joint?groupOwner:item.owner||''):defaultOwner;
       fillOwners(editOwner,owner);
@@ -679,6 +745,11 @@
       editTitle.focus({preventScroll:true});
     }
 
+    function stopDictation(){
+      dictation?.dispose();
+      dictation=null;
+    }
+
     find('[data-agenda-connect]').addEventListener('click',openConnection);
     newEntry.addEventListener('click',()=>openEdit(null));
     dailyButton.addEventListener('click',()=>{
@@ -699,6 +770,7 @@
     });
     recurrence.addEventListener('change',()=>updateRecurrenceValue());
     closeEdit.addEventListener('click',()=>edit.close());
+    edit.addEventListener('close',()=>{if(!edit.open)stopDictation();});
     datesClose.addEventListener('click',()=>datesDialog.close());
     datesPrevious.addEventListener('click',()=>loadDates(datesOffset-datesPageSize));
     datesNext.addEventListener('click',()=>loadDates(datesOffset+datesPageSize));
@@ -707,6 +779,10 @@
 
     async function saveEntry(converting=false){
       if(save.disabled)return;
+      if(dictation?.active){
+        editFeedback.textContent='Encerre o ditado e revise a descrição antes de salvar.';
+        return;
+      }
       const session=generation;
       const changedStart=Boolean(editItem?.recurrence)&&recurrenceStart.value!==(editItem.recurrenceStart||'');
       const sameFrequency=editItem?.recurrence===recurrence.value&&editItem?.recurrenceValue===Number(recurrenceValue.value);
@@ -751,10 +827,26 @@
       list.replaceChildren();
       pages.hidden=find('#agenda-empty').hidden=true;
       offset=0;
-      load();
+      load(0,'',currentFilter()==='Realizado');
       if(!daily.hidden)loadDaily(dailyCenter);
     }
-    find('.agenda-filters').addEventListener('change',applyFilters);
+    find('.agenda-filters').addEventListener('change',()=>{
+      searchTerm='';
+      searchForm.reset();
+      applyFilters();
+    });
+    searchForm.addEventListener('submit',event=>{
+      event.preventDefault();
+      searchTerm=searchInput.value.trim();
+      if(searchTerm)find('input[name="agenda-filter"][value="Todos"]').checked=true;
+      applyFilters();
+    });
+    searchInput.addEventListener('input',()=>{
+      if(!searchInput.value&&searchTerm){
+        searchTerm='';
+        applyFilters();
+      }
+    });
     ownerFilter.addEventListener('change',applyFilters);
     previous.addEventListener('click',()=>load(offset-pageSize));
     next.addEventListener('click',()=>load(offset+pageSize));

@@ -385,6 +385,10 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-filters span{display:block;padding:7px 13px;border:1px solid var(--border);border-radius:20px;background:#fff;color:#52664f;font-weight:600}
 .agenda-filters input:checked + span{border-color:#b9d0b9;background:#dce8c9;color:#264838}
 .agenda-filters input:focus-visible + span{outline:2px solid #b18b32;outline-offset:1px}
+.agenda-search{display:flex;gap:8px;margin:0 0 12px}
+.agenda-search .form-control{min-width:0}
+.agenda-description-heading{display:flex;align-items:center;gap:8px}
+.agenda-description-heading .button{display:grid;place-items:center;margin:0;padding:6px}
 .agenda-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .agenda-entry{display:grid;gap:8px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px}
 .agenda-entry-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -412,6 +416,8 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
 .agenda-recurrence-start{grid-column:1/-1}
 #agenda-dates-list{display:grid;gap:6px;max-height:45dvh;overflow:auto;list-style:none;margin:0 0 12px;padding:0}
 #agenda-dates-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)}
+.agenda-date-late{color:#a11720}
+.agenda-date-check{color:#175a37;font-weight:700}
 .agenda-workspace .form-control{width:100%;color:#253d34;font-size:14px}
 .agenda-datetime input{min-width:0;padding-inline:8px}
 .agenda-workspace select,.agenda-workspace textarea{display:block;margin-top:7px}
