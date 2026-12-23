@@ -152,7 +152,7 @@
     let generation=0,controller=new AbortController(),email=null,offset=0,listVersion=0,editItem=null,createId=null;
     let groupMembers=[];
     let editReminder=false;
-    let dictation=null,searchTerm='';
+    let dictation=null,searchVersion=0;
     let datesItem=null,datesVersion=0,datesOffset=0,datesSaving=false;
     let dailyCenter='',dailyVersion=0;
     const pendingChanges=new Map();
@@ -164,6 +164,12 @@
           aria-controls="agenda-daily" aria-pressed="false" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
             <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>
+          </svg>
+        </button>
+        <button class="button agenda-search-button" type="button" aria-label="Localizar compromisso" title="Localizar compromisso"
+          aria-controls="agenda-search-panel" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>
           </svg>
         </button>
         <button class="button" type="button" data-agenda-new aria-haspopup="dialog" hidden>Novo compromisso</button>
@@ -181,10 +187,14 @@
             ${status===initialFilter?'checked':''} ${status===combinedFilter?`aria-label="${status}"`:''}>
             <span>${status===combinedFilter?'+':status}</span></label>`).join('')}
         </div>
-        <form class="agenda-search">
-          <input class="form-control" type="search" maxlength="200" name="query" aria-label="Buscar pela descrição" placeholder="Buscar pela descrição">
-          <button class="button" type="submit">Localizar</button>
-        </form>
+        <div id="agenda-search-panel" hidden>
+          <form class="agenda-search">
+            <input class="form-control" type="search" maxlength="200" name="query" aria-label="Buscar pela descrição" placeholder="Buscar pela descrição" required>
+            <button class="button" type="submit">Localizar</button>
+            <button class="button" type="button" data-agenda-close-search aria-label="Fechar busca" title="Fechar busca">×</button>
+          </form>
+          <p id="agenda-search-feedback" role="status"></p>
+        </div>
         <ul class="agenda-list" aria-label="Compromissos"></ul>
         <p id="agenda-empty" hidden>Nenhum compromisso neste filtro.</p>
         <div class="button-row agenda-pages" hidden>
@@ -279,6 +289,8 @@
     const access=find('#agenda-access'),newEntry=find('[data-agenda-new]'),content=find('#agenda-content');
     const feedback=find('#agenda-feedback'),list=find('.agenda-list');
     const searchForm=find('.agenda-search'),searchInput=searchForm.elements.query;
+    const searchSubmit=searchForm.querySelector('button[type="submit"]');
+    const searchButton=find('.agenda-search-button'),searchPanel=find('#agenda-search-panel'),searchFeedback=find('#agenda-search-feedback');
     const dailyButton=find('.agenda-calendar-button'),daily=find('#agenda-daily');
     const dailyDays=find('.agenda-calendar-days'),dailyFeedback=find('#agenda-calendar-feedback');
     const dailyPrevious=find('[data-calendar-previous]'),dailyNext=find('[data-calendar-next]');
@@ -331,8 +343,7 @@
       controller=new AbortController();
       email=null;
       offset=0;
-      searchTerm='';
-      searchForm.reset();
+      closeSearch();
       updateGroupMembers([]);
       list.replaceChildren();
       daily.hidden=true;
@@ -342,7 +353,7 @@
       editForm.reset();
       find(`input[name="agenda-filter"][value="${initialFilter}"]`).checked=true;
       newEntry.textContent='Novo compromisso';
-      sharingShortcut.hidden=dailyButton.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
+      sharingShortcut.hidden=dailyButton.hidden=searchButton.hidden=newEntry.hidden=content.hidden=ownerFilter.hidden=true;
       access.hidden=activeEmail!==null;
       feedback.textContent=activeEmail===null?'Conecte sua conta Google na Pessoal para acessar a agenda.':'';
       if(activeEmail)load(0);
@@ -497,8 +508,7 @@
         list.append(row);
       }
       const empty=find('#agenda-empty');
-      empty.textContent=searchTerm?'Nenhum compromisso encontrado.':
-        filter===reminderFilter?'Nenhum lembrete neste filtro.':'Nenhum compromisso neste filtro.';
+      empty.textContent=filter===reminderFilter?'Nenhum lembrete neste filtro.':'Nenhum compromisso neste filtro.';
       empty.hidden=entries.length>0;
       pages.hidden=!offset&&!hasMore;
       previous.disabled=offset===0;
@@ -588,33 +598,80 @@
       }
     }
 
-    async function searchEntries(owner,targetOffset,version){
-      const words=searchable(searchTerm).split(/\s+/);
-      const matches=[];
-      let sourceOffset=0,matched=0,result;
-      do{
-        result=await api('list-with-reminders',{filter:'Todos',offset:sourceOffset,owner});
-        if(version!==listVersion||email!==result.email)return result;
-        for(const entry of result.entries){
-          const description=searchable(entry.description);
-          if(!words.every(word=>description.includes(word)))continue;
-          if(matched>=targetOffset)matches.push(entry);
-          matched++;
-        }
-        sourceOffset+=pageSize;
-      }while(result.hasMore&&matches.length<=pageSize);
-      return {...result,entries:matches.slice(0,pageSize),hasMore:matches.length>pageSize};
+    function clearSearchResult(){
+      searchVersion++;
+      searchFeedback.textContent='';
+      list.querySelector('[data-found]')?.removeAttribute('data-found');
+    }
+
+    function closeSearch(){
+      clearSearchResult();
+      searchForm.reset();
+      searchPanel.hidden=true;
+      searchButton.setAttribute('aria-expanded','false');
+    }
+
+    async function locateEntry(){
+      if(searchSubmit.disabled)return;
+      clearSearchResult();
+      const query=searchable(searchInput.value.trim());
+      if(!query)return;
+      const words=query.split(/\s+/),filter=currentFilter(),owner=ownerFilter.value;
+      const version=searchVersion,listingVersion=listVersion;
+      const current=()=>version===searchVersion&&listingVersion===listVersion;
+      searchFeedback.textContent='Localizando…';
+      try{
+        let sourceOffset=0,result;
+        do{
+          result=await api('list-with-reminders',{filter,offset:sourceOffset,owner});
+          if(!current())return;
+          if(email!==result.email){
+            reset(result.email);
+            return;
+          }
+          const index=result.entries.findIndex(entry=>{
+            const description=searchable(entry.description);
+            return words.every(word=>description.includes(word));
+          });
+          if(index>=0){
+            showPage(result,sourceOffset,filter);
+            const match=list.children[index];
+            match.dataset.found='true';
+            match.tabIndex=-1;
+            match.focus({preventScroll:true});
+            match.scrollIntoView({block:'start'});
+            searchFeedback.textContent='Compromisso localizado.';
+            return;
+          }
+          sourceOffset+=pageSize;
+        }while(result.hasMore);
+        searchFeedback.textContent='Nenhum compromisso encontrado nesta lista.';
+      }catch(error){
+        if(error.name!=='AbortError'&&current())searchFeedback.textContent=errorMessage(error);
+      }
+    }
+
+    function showPage(result,targetOffset,filter){
+      email=result.email;
+      knownEmail=email;
+      updateGroupMembers(result.members);
+      offset=targetOffset;
+      access.hidden=true;
+      sharingShortcut.hidden=dailyButton.hidden=searchButton.hidden=newEntry.hidden=ownerFilter.hidden=false;
+      content.hidden=!daily.hidden;
+      renderEntries(result.entries,result.hasMore,filter);
     }
 
     async function load(targetOffset=offset,notice='',jumpToRealized=false){
       const version=++listVersion;
       const filter=currentFilter();
       const owner=ownerFilter.value;
+      clearSearchResult();
       feedback.textContent='Carregando compromissos…';
+      searchSubmit.disabled=true;
       previous.disabled=next.disabled=true;
       try{
-        const result=searchTerm?await searchEntries(owner,targetOffset,version)
-          :await api('list-with-reminders',{filter,offset:targetOffset,owner});
+        const result=await api('list-with-reminders',{filter,offset:targetOffset,owner});
         if(version!==listVersion)return;
         if(email&&email!==result.email){
           reset(result.email);
@@ -628,19 +685,14 @@
           load(Math.max(0,targetOffset-pageSize),notice);
           return;
         }
-        email=result.email;
-        knownEmail=email;
-        updateGroupMembers(result.members);
-        offset=targetOffset;
-        access.hidden=true;
-        sharingShortcut.hidden=dailyButton.hidden=newEntry.hidden=ownerFilter.hidden=false;
-        content.hidden=!daily.hidden;
-        renderEntries(result.entries,result.hasMore,filter);
-        if(jumpToRealized)list.querySelector('[data-before-now]')?.scrollIntoView({block:'start'});
+        showPage(result,targetOffset,filter);
+        if(jumpToRealized)[...list.querySelectorAll('[data-before-now]')].at(-1)?.scrollIntoView({block:'start'});
         feedback.textContent=notice;
       }catch(error){
         if(error.name==='AbortError'||version!==listVersion)return;
         feedback.textContent=errorMessage(error);
+      }finally{
+        if(version===listVersion)searchSubmit.disabled=false;
       }
     }
 
@@ -758,8 +810,25 @@
       content.hidden=opening;
       dailyButton.setAttribute('aria-pressed',String(opening));
       newEntry.textContent=!opening&&currentFilter()===reminderFilter?'Novo lembrete':'Novo compromisso';
-      if(opening)loadDaily(agendaToday.format(new Date()));
+      if(opening){
+        closeSearch();
+        loadDaily(agendaToday.format(new Date()));
+      }
       else dailyVersion++;
+    });
+    searchButton.addEventListener('click',()=>{
+      if(!searchPanel.hidden){
+        closeSearch();
+        return;
+      }
+      if(!daily.hidden)dailyButton.click();
+      searchPanel.hidden=false;
+      searchButton.setAttribute('aria-expanded','true');
+      searchInput.focus();
+    });
+    find('[data-agenda-close-search]').addEventListener('click',()=>{
+      closeSearch();
+      searchButton.focus();
     });
     find('[data-calendar-today]').addEventListener('click',()=>loadDaily(agendaToday.format(new Date())));
     dailyPrevious.addEventListener('click',()=>loadDaily(addDays(dailyCenter,-29)));
@@ -830,23 +899,12 @@
       load(0,'',currentFilter()==='Realizado');
       if(!daily.hidden)loadDaily(dailyCenter);
     }
-    find('.agenda-filters').addEventListener('change',()=>{
-      searchTerm='';
-      searchForm.reset();
-      applyFilters();
-    });
+    find('.agenda-filters').addEventListener('change',applyFilters);
     searchForm.addEventListener('submit',event=>{
       event.preventDefault();
-      searchTerm=searchInput.value.trim();
-      if(searchTerm)find('input[name="agenda-filter"][value="Todos"]').checked=true;
-      applyFilters();
+      locateEntry();
     });
-    searchInput.addEventListener('input',()=>{
-      if(!searchInput.value&&searchTerm){
-        searchTerm='';
-        applyFilters();
-      }
-    });
+    searchInput.addEventListener('input',clearSearchResult);
     ownerFilter.addEventListener('change',applyFilters);
     previous.addEventListener('click',()=>load(offset-pageSize));
     next.addEventListener('click',()=>load(offset+pageSize));

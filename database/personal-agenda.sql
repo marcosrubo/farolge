@@ -479,8 +479,7 @@ begin
 
   if v_listing then
     if p_filter = 'Realizado' and p_offset = 0 then
-      select case when min(ordem) < v_observed_now
-        then ((count(*) filter (where ordem >= v_observed_now))/50)::integer * 50 else 0 end
+      select (greatest((count(*) filter (where ordem < v_observed_now)) - 1, 0)/50)::integer * 50
         into v_realized_offset
       from (
         select coalesce("Data" + coalesce("Hora", time '23:59'), realizado_em at time zone 'America/Sao_Paulo') as ordem
@@ -501,7 +500,7 @@ begin
       'hasRecurrenceHistory', lembrete and exists (
         select from public."DatasRecorrentesAgendaPessoal" where compromisso = pagina.id
       ))
-      order by ordem_realizado desc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
+      order by ordem_realizado asc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
       select compromissos.*, primeiro, futuro, pendente, proxima, ocorrencia,
@@ -544,7 +543,7 @@ begin
         or (p_filter = 'Lembretes' and status = 'Lembrete')
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
         or (v_combined and status in ('Atrasado', 'Agendado', 'Recorrente'))
-      order by ordem_realizado desc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
+      order by ordem_realizado asc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
       limit 51 offset p_offset
     ) pagina;
     return jsonb_build_object('hasMore', jsonb_array_length(v_entries) = 51, 'entries', v_entries - 50, 'members', v_members,
