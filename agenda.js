@@ -189,9 +189,9 @@
         </div>
         <div id="agenda-search-panel" hidden>
           <form class="agenda-search">
+            <button class="button" type="button" data-agenda-close-search aria-label="Fechar busca" title="Fechar busca">×</button>
             <input class="form-control" type="search" maxlength="200" name="query" aria-label="Buscar pela descrição" placeholder="Buscar pela descrição" required>
             <button class="button" type="submit">Localizar</button>
-            <button class="button" type="button" data-agenda-close-search aria-label="Fechar busca" title="Fechar busca">×</button>
           </form>
           <p id="agenda-search-feedback" role="status"></p>
         </div>
