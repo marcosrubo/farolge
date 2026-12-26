@@ -448,7 +448,7 @@ dialog.demand-dialog{width:min(850px,94vw);max-width:94vw;max-height:90vh;overfl
   .agenda-heading .button{padding-inline:9px}
 }
 @media(max-width:680px){
-  .agenda-entry-actions{gap:4px}
+  .agenda-entry-actions{gap:4px;flex-shrink:1;flex-wrap:wrap}
   .agenda-entry-actions .button{padding-inline:6px;font-size:11px}
 }
 

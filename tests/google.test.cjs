@@ -559,6 +559,8 @@ test('agenda usa apenas identidade Google e isola a conexão Pessoal de módulos
  assert.equal((await agenda({...request,status:'Arquivado',revision:0})).status,400);
  assert.equal((await agenda({...request,status:'Realizado',description:'ignorar',date:'2000-01-01'})).status,200);
  assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'update-status',p_id:id,p_revision:2,p_status:'Realizado'});
+ assert.equal((await agenda({...request,status:'Pendente'})).status,200);
+ assert.deepEqual(calls.at(-1),{p_email:email,p_operation:'update-status',p_id:id,p_revision:2,p_status:'Pendente'});
  assert.equal((await agenda({operation:'list',filter:'Recorrente'})).status,200);
  assert.equal(calls.at(-1).p_filter,'Recorrente');
  const recurring={operation:'create',expectedEmail:email,id,description:'Conta',recurrence:'mensal',recurrenceValue:31,recurrenceStart:'2026-12-03'};
@@ -736,7 +738,7 @@ test('agenda diferencia a exigência antiga de hora de outras falhas de gravaç�
  await assert.rejects(store.personalAgenda(params),{message:'agenda_unavailable',status:503});
 });
 
-test('agenda usa o e-mail da sessão para gravar e avisa quando o banco recusa manutenção por outro membro',async()=>{
+test('agenda usa o e-mail da sessão para criar, editar e alterar o status',async()=>{
  const h=harness(),email='membro@gmail.com',author='autor@gmail.com',id=crypto.randomUUID();
  h.setEmail(email);
  const cookie=sessionCookie(await h.callback(await h.start('personal','',{route:'agenda-pessoal',agendaOnly:true})));
@@ -745,17 +747,19 @@ test('agenda usa o e-mail da sessão para gravar e avisa quando o banco recusa m
   assert.match(url,/\/rpc\/farol_personal_agenda$/);
   const params=JSON.parse(options.body);
   calls.push(params);
-  return {ok:true,json:async()=>params.p_operation==='create-reminder'?{saved:true}:{error:'agenda_not_owner'}};
+  return {ok:true,json:async()=>params.p_operation==='edit-reminder'?{error:'agenda_not_owner'}:{saved:true}};
  }).personalAgenda;
  const agenda=body=>h.request('personal-agenda',{method:'POST',cookie,body:{expectedEmail:email,id,...body}});
  assert.equal((await agenda({operation:'create-reminder',description:'Tarefa conjunta',owner:'group',autor_email:author})).status,200);
  assert.equal(calls[0].p_email,email);
  assert.equal(calls[0].p_owner,'group');
  assert.equal(Object.keys(calls[0]).some(key=>key.includes('autor')),false);
- const denied=await agenda({operation:'update-status',status:'Arquivado',revision:1,p_email:author});
+ const denied=await agenda({operation:'edit-reminder',description:'Alteração',revision:1,p_email:author});
  assert.equal(denied.status,403);
  assert.deepEqual(denied.json(),{error:'agenda_not_owner'});
  assert.equal(calls[1].p_email,email);
+ assert.equal((await agenda({operation:'update-status',status:'Arquivado',revision:1,p_email:author})).status,200);
+ assert.equal(calls[2].p_email,email);
 });
 
 test('contas Workspace @escola conectam nas duas opções com autorização apenas da própria conta',async()=>{

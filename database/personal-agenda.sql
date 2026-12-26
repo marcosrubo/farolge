@@ -230,7 +230,8 @@ begin
     select * into v_item from public."CompromissosAgendaPessoal"
       where id = p_id and "Grupo" = v_group for update;
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
-    if not v_item.edicao_compartilhada and v_item.autor_email is not null and v_item.autor_email <> p_email then
+    if p_operation in ('delete', 'convert-reminder', 'edit', 'edit-reminder')
+      and not v_item.edicao_compartilhada and v_item.autor_email is not null and v_item.autor_email <> p_email then
       return jsonb_build_object('error', 'agenda_not_owner');
     end if;
   end if;
@@ -251,12 +252,21 @@ begin
   end if;
 
   if p_operation = 'update-status' then
+    v_status := case
+      when p_status <> 'Pendente' then p_status
+      when v_item.lembrete then 'Agendado'
+      when v_item."Data" + coalesce(v_item."Hora", time '23:59') <
+        date_trunc('minute', clock_timestamp() at time zone 'America/Sao_Paulo') then 'Atrasado'
+      else 'Agendado'
+    end;
     update public."CompromissosAgendaPessoal"
-      set "Status" = p_status, autor_email = coalesce(autor_email, p_email), revisao = revisao + 1,
-        realizado_em = case when p_status = 'Realizado' and "Status" <> 'Realizado'
+      set "Status" = v_status, revisao = revisao + 1,
+        realizado_em = case when p_status = 'Pendente' then null
+          when p_status = 'Realizado' and "Status" <> 'Realizado'
           then clock_timestamp() else realizado_em end
       where id = p_id and "Grupo" = v_group and revisao = p_revision
-        and (p_status = 'Arquivado' or (p_status = 'Realizado' and recorrencia is null));
+        and (p_status = 'Arquivado' or (p_status = 'Realizado' and recorrencia is null)
+          or (p_status = 'Pendente' and "Status" = 'Realizado' and recorrencia is null));
     if not found then return jsonb_build_object('error', 'agenda_conflict'); end if;
     return jsonb_build_object('saved', true);
   end if;
@@ -368,9 +378,6 @@ begin
           insert into public."DatasRecorrentesAgendaPessoal" (compromisso, data_prevista) values (p_id, v_date)
             on conflict do nothing;
         end if;
-      end if;
-      if v_item.autor_email is null then
-        update public."CompromissosAgendaPessoal" set autor_email = p_email where id = p_id;
       end if;
       return jsonb_build_object('saved', true);
     end if;
@@ -487,11 +494,18 @@ begin
         where "Grupo" = v_group and "Status" = 'Realizado'
           and (p_owner is null or p_owner = 'group' or responsavel_email = p_owner)
           and (p_operation = 'list-with-reminders' or not lembrete)
+        union all
+        select datas.data_prevista + coalesce(compromisso."Hora", time '23:59')
+        from public."CompromissosAgendaPessoal" compromisso
+        join public."DatasRecorrentesAgendaPessoal" datas on datas.compromisso = compromisso.id and datas.realizado
+        where compromisso."Grupo" = v_group and compromisso."Status" <> 'Arquivado'
+          and compromisso.recorrencia_inicio is not null
+          and (p_owner is null or p_owner = 'group' or compromisso.responsavel_email = p_owner)
       ) realizados;
     end if;
     select coalesce(jsonb_agg(jsonb_build_object('id', id, 'date', data, 'time', to_char(hora, 'HH24:MI'),
       'description', descricao, 'status', status_exibido, 'revision', revisao, 'occurrenceDate', ocorrencia,
-      'completedAt', realizado_em, 'beforeNow', ordem_realizado < v_observed_now,
+      'completedAt', coalesce(baixa_ocorrencia, realizado_em), 'beforeNow', ordem_realizado < v_observed_now,
       'recurrence', recorrencia, 'recurrenceValue', recorrencia_valor, 'recurrenceStart', recorrencia_inicio,
       'nextPending', pendente, 'nextScheduled', proxima, 'elapsedDates', futuro - primeiro,
       'owner', responsavel_email, 'joint', compromisso_conjunto, 'reminder', lembrete,
@@ -503,11 +517,12 @@ begin
       order by ordem_realizado asc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id), '[]'::jsonb)
       into v_entries
     from (
-      select compromissos.*, primeiro, futuro, pendente, proxima, ocorrencia,
-        case when p_filter = 'Realizado' then coalesce(data + coalesce(hora, time '23:59'),
+      select compromissos.*, primeiro, futuro, pendente, proxima, ocorrencia, baixa_ocorrencia,
+        case when p_filter = 'Realizado' then coalesce(coalesce(ocorrencia, data) + coalesce(hora, time '23:59'),
           realizado_em at time zone 'America/Sao_Paulo') end as ordem_realizado,
         case when v_combined then coalesce(ocorrencia, data) + coalesce(hora, time '23:59') end as vencimento,
         case when ocorrencia is null then status
+          when p_filter = 'Realizado' then 'Realizado'
           when ocorrencia + coalesce(hora, time '23:59') < v_now then 'Atrasado' else 'Agendado' end as status_exibido
       from (
         select id, "Data" as data, "Hora" as hora, "Descrição" as descricao, realizado_em, revisao, recorrencia, recorrencia_valor,
@@ -523,9 +538,10 @@ begin
       ) compromissos
       left join lateral public.farol_agenda_pendencia(id, recorrencia_inicio, recorrencia, recorrencia_valor, hora, v_now) on true
       cross join lateral (
-        select null::date as ocorrencia where not v_combined or status <> 'Recorrente'
+        select null::date as ocorrencia, null::timestamptz as baixa_ocorrencia
+        where status <> 'Recorrente' or (not v_combined and p_filter <> 'Realizado')
         union all
-        select prevista
+        select prevista, null::timestamptz
         from (
           select public.farol_agenda_data(recorrencia_inicio, recorrencia, recorrencia_valor, indice) as prevista
           from generate_series(primeiro, futuro) indice
@@ -538,11 +554,16 @@ begin
           select from public."DatasRecorrentesAgendaPessoal"
           where compromisso = id and data_prevista = prevista and realizado
         )
-      ) datas_pendentes
+        union all
+        select data_prevista, datas.realizado_em from public."DatasRecorrentesAgendaPessoal" datas
+        where p_filter = 'Realizado' and status = 'Recorrente'
+          and recorrencia_inicio is not null and datas.compromisso = id and datas.realizado
+      ) ocorrencias
       where p_filter = 'Todos' or status = p_filter
         or (p_filter = 'Lembretes' and status = 'Lembrete')
         or (p_filter = 'Atrasado/Agendado' and status in ('Atrasado', 'Agendado'))
         or (v_combined and status in ('Atrasado', 'Agendado', 'Recorrente'))
+        or (p_filter = 'Realizado' and status = 'Recorrente' and ocorrencia is not null)
       order by ordem_realizado asc nulls last, vencimento, ordem_recorrencia, pendente, recorrencia_valor, data, hora, id
       limit 51 offset p_offset
     ) pagina;

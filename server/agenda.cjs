@@ -101,7 +101,7 @@ async function handleAgenda({body,store,email}){
     ||(!creating&&(!Number.isInteger(revision)||revision<1||revision>2147483647)))throw fail('invalid_agenda',400);
   if(operation==='delete')return store.personalAgenda({...params,p_id:id,p_revision:revision});
   if(operation==='update-status'){
-    if(!manualStatuses.includes(status))throw fail('invalid_agenda',400);
+    if(!manualStatuses.includes(status)&&status!=='Pendente')throw fail('invalid_agenda',400);
     return store.personalAgenda({...params,p_id:id,p_status:status,p_revision:revision});
   }
   const {sharedEditing}=body;

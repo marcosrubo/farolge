@@ -495,7 +495,11 @@
         if(archived)lastAction.classList.add('agenda-delete');
         const buttons=[change];
         if(entry.recurrenceStart||entry.hasRecurrenceHistory)buttons.push(entryButton('Datas',()=>openDates(entry)));
-        if(!schedule)buttons.push(entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')));
+        if(entry.status==='Realizado'){
+          buttons.push(entryButton('NÃO realizado',()=>changeEntry(entry,buttons,'update-status','Pendente')));
+        }else if(!schedule){
+          buttons.push(entryButton('Realizado',()=>changeEntry(entry,buttons,'update-status','Realizado')));
+        }
         buttons.push(lastAction);
         change.setAttribute('aria-haspopup','dialog');
         if(pendingChanges.has(entry.id)){
@@ -525,10 +529,9 @@
       return button;
     }
 
-    function allowMaintenance(canMaintain,notice){
+    function allowMaintenance(canMaintain){
       if(canMaintain===true)return true;
-      if(notice)notice.textContent=messages.agenda_not_owner;
-      else window.alert(messages.agenda_not_owner);
+      window.alert(messages.agenda_not_owner);
       return false;
     }
 
@@ -567,7 +570,7 @@
           if(item.late)label.className='agenda-date-late';
           row.append(label);
           if(!result.archived&&!result.readOnly)row.append(entryButton(item.done?'Marcar como pendente':'Marcar como realizado',
-            ()=>{if(allowMaintenance(result.canMaintain,datesFeedback))setDateStatus(item,result.revision);}));
+            ()=>setDateStatus(item,result.revision)));
           datesList.append(row);
         }
         datesFeedback.textContent=result.dates.length?'':'Nenhuma data prevista nesta página.';
@@ -697,8 +700,10 @@
     }
 
     async function changeEntry(entry,buttons,operation,status){
-      if(!allowMaintenance(entry.canMaintain)||pendingChanges.has(entry.id)||entry.status===status)return;
+      if(pendingChanges.has(entry.id)||entry.status===status)return;
       const deleting=operation==='delete';
+      if(deleting&&!allowMaintenance(entry.canMaintain))return;
+      const reopening=status==='Pendente';
       if(deleting&&entry.needsOwner){
         window.alert(messages.agenda_owner_required_for_delete);
         return;
@@ -710,8 +715,15 @@
       feedback.textContent=deleting?'Excluindo compromisso…':'Alterando status…';
       let notice='';
       try {
-        await api(operation,{id:entry.id,revision:entry.revision,status});
-        notice=deleting?'Compromisso excluído.':status==='Realizado'?'Compromisso marcado como realizado.':'Compromisso arquivado.';
+        const target={id:entry.id,revision:entry.revision};
+        if(reopening&&entry.occurrenceDate){
+          await api('recurrence-status',{...target,date:entry.occurrenceDate,done:false});
+        }else{
+          await api(operation,{...target,status});
+        }
+        notice=reopening?'Compromisso voltou a ficar pendente.'
+          :deleting?'Compromisso excluído.'
+          :status==='Realizado'?'Compromisso marcado como realizado.':'Compromisso arquivado.';
       }catch(error){
         if(error.name==='AbortError')return;
         if(error.message==='agenda_conflict')notice='O compromisso já mudou. Confira o status atual.';
